@@ -1,0 +1,13 @@
+# Secrets and local runtime state — never commit these
+config/settings.json
+config/db.env
+config/camera.key
+config/camera-ips.txt
+go2rtc/go2rtc.yaml
+
+# Local captures and build artefacts
+screenshots/
+app/frontend/node_modules/
+app/static/
+__pycache__/
+*.pyc

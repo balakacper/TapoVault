@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TapoVault</title>
+<style>
+:root{
+  --bg:#0c0d0f; --bg-alt:#141619; --card:#15171b; --card2:#1d2026; --line:#23262c;
+  --text:#e8e8ea; --muted:#9a9aa5; --selected:#46586e; --selected-hi:#5b7186;
+  --danger:#e5484d; --amber:#e8a13a;
+}
+*{box-sizing:border-box}
+html{scrollbar-color:#2c3038 var(--bg)}
+body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+.hidden{display:none!important}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2c3038;border-radius:99px;border:2px solid var(--bg)}
+::-webkit-scrollbar-track{background:transparent}
+/* ---- top bar ---- */
+header{position:sticky;top:0;z-index:40;display:flex;gap:12px;align-items:center;flex-wrap:wrap;height:52px;padding:6px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{display:none}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;color:var(--muted)}
+button.pill{background:transparent;border:1px solid transparent;cursor:pointer}
+button.pill:hover{background:var(--card2);color:var(--text)}
+.dot{width:8px;height:8px;border-radius:50%;background:#55565e;display:inline-block;flex:none}
+.dot.on{background:var(--danger);animation:blink 1.2s infinite}
+.dot.ok{background:#46a758}
+@keyframes blink{50%{opacity:.3}}
+#recPill{color:#ff9d9d;font-weight:700}
+select#camSwitch{width:auto;min-width:190px;padding:6px 10px;font-size:14px}
+#clock{font-variant-numeric:tabular-nums}
+/* ---- layout + Frigate-style icon rail ---- */
+.layout{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0;max-width:none;margin:0;padding:0;align-items:start}
+nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 0;background:var(--bg-alt);border-right:1px solid var(--line)}
+.logoMark{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:#8fb4d8;margin-bottom:20px}
+.sideBtn{position:relative;width:36px;height:36px;margin:0 10px 8px;padding:6px;display:flex;align-items:center;justify-content:center;border-radius:8px;border:0;background:var(--card2);color:#b9bcc4;cursor:pointer;flex:none}
+.sideBtn svg{width:20px;height:20px}
+.sideBtn:hover{background:#262a31;color:#fff}
+.sideBtn.active{background:var(--selected);color:#fff;font-weight:700}
+.sideBtn.hidden{display:none}
+.sideBtn::after{content:attr(data-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%) translateX(-4px);background:#23262c;border:1px solid var(--line);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:60}
+.sideBtn:hover::after{opacity:1;transform:translateY(-50%) translateX(0)}
+.navSpacer{flex:1}
+.contentWrap{padding:16px 18px;min-width:0}
+@media(max-width:980px){
+  .layout{grid-template-columns:1fr}
+  .contentWrap{padding:12px 12px calc(88px + env(safe-area-inset-bottom))}
+  header{padding:calc(6px + env(safe-area-inset-top)) 12px 6px}
+  select#camSwitch{flex:1 1 140px;min-width:0}
+  #hdrStatus,#hdrDisk{display:none}
+  header{flex-wrap:nowrap}
+  #newCamBtn,#claimCamBtn,#camStatusPill{display:none}
+  #currentUser{max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #logoutBtn{padding:5px 10px}
+  nav#sideNav{position:fixed;top:auto;bottom:0;left:0;right:0;height:calc(62px + env(safe-area-inset-bottom));padding:5px 4px env(safe-area-inset-bottom);flex-direction:row;justify-content:space-around;border-right:0;border-top:1px solid var(--line);background:#141619f2;backdrop-filter:blur(8px);z-index:40;overflow-x:auto}
+  .logoMark,.navSpacer{display:none}
+  .sideBtn{width:auto;min-width:52px;height:52px;margin:0;padding:5px 6px;flex-direction:column;gap:2px}
+  .sideBtn svg{width:21px;height:21px}
+  .sideBtn .navLabel{display:block;font-size:9.5px;line-height:1.1;font-weight:600}
+  .sideBtn::after{display:none}
+  input,select{font-size:16px}
+  button{min-height:44px}
+  .timeline{height:48px}
+  .timeline .seg{top:5px;bottom:5px;min-width:7px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(148px,1fr))}
+  .stageMedia{aspect-ratio:auto;max-height:62dvh}
+  .transport .big{flex:1 1 140px}
+}
+@media(max-width:420px){
+  #clock{display:none}
+  #currentUser{max-width:84px}
+}
+/* ---- pages & cards ---- */
+.page{display:none}.page.active{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{margin:0 0 10px;font-size:14px;font-weight:600}
+.muted{color:var(--muted);font-size:13px}.small{font-size:12px}
+.modeTabs{display:flex;gap:6px;margin-left:auto}
+.modeBtn{padding:5px 12px;font-size:13px;border-radius:8px}
+.modeBtn.active{background:var(--selected);border-color:var(--selected);color:#fff;font-weight:600}
+.stage{position:relative;background:#000;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.stageMedia{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
+.hud{position:absolute;font-size:13px;text-shadow:0 1px 4px #000d;pointer-events:none;color:#fff}
+.hud.tl{top:12px;left:14px;display:flex;gap:7px;align-items:center;font-weight:600;letter-spacing:.06em}
+.hud.tr{top:12px;right:14px;font-variant-numeric:tabular-nums;color:#ffffffd9}
+.hud.bl{bottom:12px;left:14px;font-size:16px;font-weight:600}
+.livedot{width:8px;height:8px;border-radius:50%;background:var(--danger);box-shadow:0 0 8px var(--danger)}
+.recin{color:#ff9d9d;font-size:13px;margin-left:10px;font-weight:700}
+.transport{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13.5px}
+button:hover{background:var(--card2)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e8e8ea;border-color:#e8e8ea;color:#111;font-weight:600}
+button.primary:hover{background:#fff}
+button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+button.danger:hover{background:#f2555a}
+button.big{font-size:15px;padding:10px 20px}
+a.btnlink{color:#8ab4ff;text-decoration:none;font-size:13.5px;padding:9px 6px}
+a.btnlink:hover{text-decoration:underline}
+pre{background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto}
+.timeline{position:relative;height:40px;background:#0a0b0d;border:1px solid var(--line);border-radius:6px;margin:8px 0 4px;overflow:hidden}
+.timeline .seg{position:absolute;top:6px;bottom:6px;min-width:4px;border-radius:3px;border:0;background:#46586ea8;padding:0;cursor:pointer}
+.timeline .seg:hover{background:#5b7186}
+.timeline .seg.live{background:#e5484dc9;animation:blink 1.2s infinite}
+.timeline .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;max-height:560px;overflow:auto;padding-right:2px}
+.dateHead{grid-column:1/-1;color:var(--muted);font-size:12px;font-weight:700;margin:6px 0 0;letter-spacing:.4px}
+.recCard{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer}
+.recCard:hover{border-color:#3a4150}
+.recCard img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#000}
+.recCard .meta{position:relative;margin-top:-40px;padding:18px 9px 6px;background:linear-gradient(transparent,#000c);color:#fff;font-size:12.5px;font-weight:600;text-shadow:0 1px 3px #000}
+.recCard .acts{display:flex;gap:6px;padding:0 9px 9px;flex-wrap:wrap;background:var(--card)}
+.recCard .acts button,.recCard .acts a{font-size:12px;padding:4px 9px;border-radius:6px;background:transparent;color:var(--text);border:1px solid var(--line);text-decoration:none}
+.recCard .acts button:hover,.recCard .acts a:hover{background:var(--card2)}
+.camCard{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+.camCard.sel{border-color:var(--selected)}
+label{display:block;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 5px}
+label.small{text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;color:var(--text);display:flex;gap:8px;align-items:center}
+input,select{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0c0d10;color:var(--text);font-size:14px}
+input:focus,select:focus{outline:none;border-color:var(--selected-hi);box-shadow:0 0 0 2px #46586e55}
+input:disabled,select:disabled{opacity:.45}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:38px!important;height:22px;border-radius:999px;background:#262a31;border:1px solid var(--line);position:relative;cursor:pointer;flex:none;margin:0;padding:0;transition:background .15s}
+input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#c9ccd1;transition:transform .15s,background .15s}
+input[type=checkbox]:checked{background:var(--selected)}
+input[type=checkbox]:checked::after{transform:translateX(16px);background:#fff}
+input[type=checkbox]:disabled{opacity:.4}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.statGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:10px}
+.stat .k{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stat .v{font-size:15px;margin-top:3px;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:#0c0d10;border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+.bar>div{height:100%;background:var(--selected-hi)}
+.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.err{color:#ff9d9d}.okmsg{color:#7bd88f}
+.hint{color:var(--amber);font-size:12px;margin-top:6px}
+code{background:#0c0d10;border:1px solid var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
+.shareRow,.userRow{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+#authScreen{position:fixed;inset:0;background:#0a0b0df2;display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+#authScreen .card{width:min(390px,94vw);margin:0}
+button,select,input,a{touch-action:manipulation}
+body{-webkit-tap-highlight-color:transparent}
+.sideBtn .navLabel{display:none}
+</style></head>
+<body>
+<div id="authScreen">
+  <div class="card">
+    <h1 style="margin:0 0 6px;font-size:19px">⬢ TapoVault</h1>
+    <p class="muted small" id="authMsg">Sign in to continue.</p>
+    <form id="loginForm" method="post" action="/api/auth/login" autocomplete="off">
+      <label>Username</label><input name="username" id="authUser" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label>Password</label><input name="password" id="authPass" type="password" autocomplete="current-password">
+      <div id="authPass2Wrap" class="hidden">
+        <label>Confirm password</label><input id="authPass2" type="password" autocomplete="new-password">
+      </div>
+      <p id="authErr" class="small err"></p>
+      <button type="submit" class="primary" id="authSubmit" style="width:100%">Log in</button>
+    </form>
+    <p class="small"><a href="#" id="authToggle" class="btnlink"></a></p>
+  </div>
+</div>
+
+<header id="appHeader" class="hidden">
+  <h1>⬢ TapoVault</h1>
+  <select id="camSwitch" title="Select camera"></select>
+  <button id="newCamBtn" title="Add a camera you own">+ Add camera</button>
+  <button id="claimCamBtn" class="hidden claimCamBtn" title="Admin: adopt the camera from the old single-camera setup">Claim legacy camera</button>
+  <span class="pill" id="camStatusPill"><span class="dot" id="srcDot"></span><span id="hdrCam">—</span></span>
+  <span class="pill hidden" id="recPill"><span class="dot on"></span>REC</span>
+  <span style="flex:1"></span>
+  <span class="muted small" id="hdrStatus">loading…</span>
+  <span class="pill" id="clock">--:--:--</span>
+  <button class="pill" id="currentUser" title="Account settings (password, users)">—</button>
+  <button id="logoutBtn" style="padding:5px 12px;font-size:13px">Logout</button>
+</header>
+
+<main id="appMain" class="hidden">
+<div class="layout">
+  <nav id="sideNav">
+    <div class="logoMark" title="TapoVault">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v4M20.5 12h-4M12 20.5v-4M3.5 12h4"/></svg>
+    </div>
+    <button class="sideBtn active" data-page="live" data-label="Live" aria-label="Live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.2 21 7v10l-5.5-3.2"/></svg><span class="navLabel">Live</span></button>
+    <button class="sideBtn" data-page="playback" data-label="Playback" aria-label="Playback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.3v5.4L15 12z" fill="currentColor" stroke="none"/></svg><span class="navLabel">Playback</span></button>
+    <button class="sideBtn" data-page="snapshots" data-label="Snapshots" aria-label="Snapshots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 8h2.5L8.5 5.5h7L17.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.2"/></svg><span class="navLabel">Snapshots</span></button>
+    <button class="sideBtn" data-page="cameras" data-label="Cameras" aria-label="Cameras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 5v14M14.5 5v14"/></svg><span class="navLabel">Cameras</span></button>
+    <button class="sideBtn hidden" data-page="sharing" data-label="Sharing" id="navSharing" aria-label="Sharing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="M8.3 10.8 14.7 6.7M8.3 13.2l6.4 4.1"/></svg><span class="navLabel">Sharing</span></button>
+    <div class="navSpacer"></div>
+    <button class="sideBtn hidden" data-page="users" data-label="Users" id="navUsers" aria-label="Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><path d="M16 5.6a3.2 3.2 0 0 1 0 5.8M17.6 14.8c1.8.7 2.9 2 3.4 4.2"/></svg><span class="navLabel">Users</span></button>
+    <button class="sideBtn" data-page="system" data-label="System" aria-label="System"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5 6 4-12 2.5 6H21"/></svg><span class="navLabel">System</span></button>
+    <button class="sideBtn" data-page="settings" data-label="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="navLabel">Settings</span></button>
+  </nav>
+
+  <div class="contentWrap">
+
+    <!-- LIVE -->
+    <section class="page active" id="page-live">
+      <div class="card">
+        <div class="flex"><h2 style="margin:0" id="stageTitle">Camera</h2>
+          <div class="modeTabs">
+            <button class="modeBtn active" id="modeLive">● Live</button>
+            <button class="modeBtn" id="modePlay">▶ Playback</button>
+          </div>
+        </div>
+        <div class="stage" id="stage" style="margin-top:10px">
+          <img class="stageMedia" id="preview" alt="Live preview">
+          <video class="stageMedia hidden" id="player" controls playsinline></video>
+          <div class="hud tl"><span class="livedot"></span><span id="liveBadge">LIVE</span></div>
+          <div class="hud tr badge" id="hudClock">--:--:--</div>
+          <div class="hud bl"><span id="hudCam">—</span><span id="recBadge" class="hidden recin">● REC <span id="recElapsed">0:00:00</span></span></div>
+        </div>
+        <div class="transport">
+          <button class="primary big" id="startBtn">⏺ Record</button>
+          <button class="danger big hidden" id="stopBtn">⏹ Stop</button>
+          <button id="snapBtn" title="Save a JPEG snapshot from the live stream">📸 Snapshot</button>
+          <button id="reloadPreview">⟳ Reload preview</button>
+          <button class="hidden" id="backLiveBtn">⬅ Back to live</button>
+          <a class="btnlink" id="previewFull" href="#" target="_blank">Open preview fullscreen ↗</a>
+          <a class="btnlink hidden" id="snapLink" href="#" target="_blank"></a>
+        </div>
+        <p class="muted small" id="recInfo">—</p>
+        <p class="muted small" id="playerName"></p>
+        <pre id="recLog" class="hidden"></pre>
+      </div>
+    </section>
+
+    <!-- PLAYBACK -->
+    <section class="page" id="page-playback">
+      <div class="card">
+        <div class="flex"><h2 style="margin:0">Playback <span class="muted small" id="recCount"></span></h2>
+          <span style="flex:1"></span>
+          <label style="margin:0" for="datePick">Day</label>
+          <input type="date" id="datePick" style="width:auto">
+          <button id="refreshRecs">↻ Refresh</button>
+        </div>
+        <div class="timeline" id="timeline"></div>
+        <div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        <p class="muted small">Click a segment or a card to play it in the Live tab’s stage. Gaps = nothing recorded then.</p>
+        <div class="grid" id="recGrid"></div>
+      </div>
+    </section>
+
+    <!-- SNAPSHOTS -->
+    <section class="page" id="page-snapshots">
+      <div class="card">
+        <div class="flex"><h2 style="margin:0">Snapshots <span class="muted small" id="snapCount"></span></h2>
+          <span style="flex:1"></span>
+          <button id="snapBtn2" class="primary">📸 Take snapshot</button>
+          <button id="refreshSnaps">↻ Refresh</button>
+        </div>
+        <div class="grid" id="snapGrid"></div>
+      </div>
+    </section>
+
+    <!-- CAMERAS -->
+    <section class="page" id="page-cameras">
+      <div class="card">
+        <div class="flex"><h2 style="margin:0">My cameras</h2><span style="flex:1"></span>
+        <button id="addCamBtn2" class="primary">+ Add camera</button>
+        <button id="claimCamBtn2" class="hidden claimCamBtn">Claim legacy camera</button></div>
+        <div id="camList"></div>
+      </div>
+      <div class="card">
+        <h2 id="camEditorTitle">Camera settings</h2>
+        <p class="muted small" id="camModeHint">Select a camera, or add one with “+ Add camera”.</p>
+        <form id="settingsForm" autocomplete="off">
+          <label>Camera name</label><input id="f_name" maxlength="64">
+          <div class="row"><div><label>Camera IP (LAN)</label><input id="f_ip" placeholder="192.168.1.82"></div>
+          <div><label>RTSP port</label><input id="f_port" type="number" value="554"></div></div>
+          <label>Stream</label><select id="f_stream"><option value="/stream1">stream1 — main (HD)</option><option value="/stream2">stream2 — sub (SD)</option></select>
+          <label>Camera Account username (from Tapo app)</label><input id="f_user" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore="true" data-lpignore="true">
+          <label>Camera Account password</label><input id="f_pass" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" data-1p-ignore="true" data-lpignore="true" placeholder="leave blank to keep saved">
+          <div class="row">
+            <div><label>Format</label><select id="f_format"><option value="mp4">MP4 (fragmented)</option><option value="mkv">MKV (stream copy)</option></select></div>
+            <div><label>Segment length (min)</label><input id="f_seg" type="number" min="1" value="10"></div>
+          </div>
+          <div class="row">
+            <div><label>Audio</label><select id="f_audio"><option value="1">Include audio</option><option value="0">No audio</option></div>
+            <div><label>Retention: days (0=off)</label><input id="f_retdays" type="number" min="0" value="0"></div>
+          </div>
+          <label>Retention: max GB (0=off)</label><input id="f_retgb" type="number" min="0" step="0.5" value="0">
+          <label class="small"><input type="checkbox" id="f_relay"> via go2rtc relay (recommended)</label>
+          <p class="muted small">Username/password are the per-camera <b>Camera Account</b> (Tapo app → camera → Advanced Settings → Camera Account), NOT your TP-Link cloud login. “Save camera” saves connection + recording settings together (needs manage); “Save recording settings” below needs only record access.</p>
+          <div class="flex">
+            <button type="button" id="testBtn">Test connection</button>
+            <button type="submit" class="primary" id="saveCamBtn">Save camera</button>
+            <button type="button" id="saveRecBtn">Save recording settings</button>
+            <button type="button" class="danger" id="delCamBtn">Delete camera</button>
+          </div>
+          <p id="testResult" class="small"></p><p id="saveResult" class="small"></p>
+          <p id="recPermHint" class="hint hidden"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- SHARING -->
+    <section class="page" id="page-sharing">
+      <div class="card">
+        <h2>Sharing — <span id="shareCamName">this camera</span></h2>
+        <p class="muted small"><b>view</b> = live + playback · <b>record</b> = also start/stop recording and its settings · <b>manage</b> = also edit the camera and delete recordings. Only the owner (or an admin) can share.</p>
+        <div id="shareList"></div>
+        <label>Grant access</label>
+        <div class="flex"><select id="shareUserSel" style="flex:1"></select>
+        <select id="sharePermSel" style="width:auto"><option value="view">view</option><option value="record">record</option><option value="manage">manage</option></select>
+        <button id="shareGrantBtn" class="primary">Grant</button></div>
+        <label style="margin-top:16px">Transfer ownership</label>
+        <div class="flex"><select id="xferUserSel" style="flex:1"></select>
+        <button id="xferBtn">Transfer</button></div>
+        <label class="small"><input type="checkbox" id="xferKeep" checked> keep record access for me after transfer</label>
+        <p id="shareMsg" class="small"></p>
+      </div>
+    </section>
+
+    <!-- SETTINGS (my account) -->
+    <section class="page" id="page-settings">
+      <div class="card">
+        <h2>My account</h2>
+        <p class="muted small" id="profileInfo">—</p>
+        <label>Current password</label>
+        <input id="cpCurrent" type="password" autocomplete="current-password">
+        <label>New password</label>
+        <input id="cpNew" type="password" autocomplete="new-password" placeholder="min. 8 characters">
+        <div class="flex" style="margin-top:10px"><button id="changePwBtn" class="primary">Change password</button></div>
+        <p id="cpMsg" class="small"></p>
+        <p class="muted small">You stay signed in on this device after a change; other sessions are signed out. Sessions last 7 days.</p>
+      </div>
+    </section>
+
+    <!-- USERS (admin) -->
+    <section class="page" id="page-users">
+      <div class="card">
+        <h2>Users</h2>
+        <label>Username</label>
+        <input id="auUser" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="new username">
+        <label>Password</label>
+        <input id="auPass" type="password" autocomplete="new-password" placeholder="min. 8 characters">
+        <div class="row" style="margin-top:8px">
+          <select id="auRole"><option value="user">Role: user</option><option value="admin">Role: admin</option></select>
+          <button id="auCreateBtn" class="primary">Create user</button>
+        </div>
+        <p id="auMsg" class="small"></p>
+        <label>Existing users</label>
+        <div id="userList"></div>
+      </div>
+    </section>
+
+    <!-- SYSTEM -->
+    <section class="page" id="page-system">
+      <div class="card">
+        <h2>System — selected camera</h2>
+        <div class="statGrid">
+          <div class="stat"><div class="k">Camera</div><div class="v small" id="sysCam">—</div></div>
+          <div class="stat"><div class="k">Source</div><div class="v" id="sysSource">—</div></div>
+          <div class="stat"><div class="k">Bitrate</div><div class="v" id="sysBitrate">—</div></div>
+          <div class="stat"><div class="k">Recorder</div><div class="v" id="sysRecState">Stopped</div></div>
+          <div class="stat"><div class="k">Owner</div><div class="v small" id="sysOwner">—</div></div>
+          <div class="stat"><div class="k">Last error</div><div class="v small" id="sysErr">—</div></div>
+        </div>
+        <label>Disk</label><div class="bar"><div id="diskBar" style="width:0%"></div></div>
+        <p class="muted small" id="diskInfo">—</p>
+        <p class="muted small" id="sourceStatus"></p>
+        <div id="auditWrap" class="hidden">
+          <div class="flex" style="margin-top:12px"><h2 style="margin:0">Audit log</h2><span style="flex:1"></span>
+          <button id="auditRefresh">↻ Refresh</button></div>
+          <div id="auditList" style="max-height:320px;overflow:auto;margin-top:8px"></div>
+        </div>
+        <p class="muted small" style="margin-top:12px">Help: camera passwords live in the Tapo app under the camera’s <b>Camera Account</b> settings, separate from your app login. Camera traffic is pinned to source IP <code>192.168.1.200</code> (`tapo-cam-route.service`) to avoid the camera’s per-IP login ban — after adding a LAN camera, run <code>systemctl restart tapo-cam-route</code> on the host. Rebuilding the app container stops any active recording; press Record again after a deploy.</p>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+<script src="/gui.js" defer></script>
+</body></html>
