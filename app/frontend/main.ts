@@ -26,7 +26,7 @@ interface PubUser { id: number; username: string; }
 interface AuditRow { id: number; action: string; ip: string | null; created_at: string; username: string | null; camera_name: string | null; }
 
 const LEVEL: Record<Perm, number> = { view: 1, record: 2, manage: 3, owner: 4 };
-const PAGES = ["live", "playback", "snapshots", "cameras", "sharing", "settings", "users", "system"] as const;
+const PAGES = ["home", "live", "playback", "snapshots", "cameras", "sharing", "settings", "users", "system"] as const;
 type Page = (typeof PAGES)[number];
 
 function $<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -95,11 +95,15 @@ const minsOf = (p: string): number | null => {
 // ---- routing ----------------------------------------------------------------
 function pageFromHash(): Page {
   const h = location.hash.replace(/^#\/?/, "") as Page;
-  return PAGES.includes(h) ? h : "live";
+  return PAGES.includes(h) ? h : "home";
 }
 
 function showPage(name: string, push = true): void {
-  let page = (PAGES as readonly string[]).includes(name) ? (name as Page) : "live";
+  let page = (PAGES as readonly string[]).includes(name) ? (name as Page) : "home";
+  // Stop dashboard preview streams while off-page (saves an ffmpeg per camera).
+  if (page !== "home") {
+    document.querySelectorAll<HTMLImageElement>("#homeGrid img").forEach((im) => im.removeAttribute("src"));
+  }
   if (page === "users" && currentUser?.role !== "admin") page = "settings";
   if (page === "sharing" && selected?.my_permission !== "owner") page = "live";
   currentPage = page;
@@ -108,6 +112,7 @@ function showPage(name: string, push = true): void {
   document.querySelectorAll<HTMLButtonElement>(".sideBtn").forEach((b) =>
     b.classList.toggle("active", b.dataset.page === page));
   if (push) history.pushState(null, "", "#/" + page);
+  if (page === "home") renderDashboard();
   if (page === "snapshots") void loadSnapshots();
   if (page === "sharing") void loadShares();
   if (page === "system") void loadAudit();
@@ -150,6 +155,7 @@ async function loadCameras(): Promise<void> {
   const claimShow = await legacyClaimable();
   document.querySelectorAll<HTMLElement>(".claimCamBtn").forEach((el) => el.classList.toggle("hidden", !claimShow));
   renderCamCards();
+  renderDashboard();
   if (editing) return; // never clobber a form being filled in
   if (!cams.length) {
     const o = document.createElement("option");
@@ -239,6 +245,7 @@ function selectCamera(c: Cam | null): void {
   setPreview();
   applyPerms();
   renderCamCards();
+  renderDashboard();
   void loadRecordings();
   if (currentPage === "snapshots") void loadSnapshots();
   if (currentPage === "sharing") void loadShares();
@@ -380,6 +387,31 @@ async function claimLegacy(): Promise<void> {
 document.querySelectorAll<HTMLButtonElement>(".claimCamBtn").forEach((b) => {
   b.onclick = (): void => { void claimLegacy(); };
 });
+
+// ---- home dashboard ---------------------------------------------------------
+function renderDashboard(): void {
+  $("dashCams").textContent = String(cams.length);
+  $("dashRec").textContent = cams.filter((c) => c.recording).length + " / " + cams.length;
+  const g = $<HTMLDivElement>("homeGrid");
+  g.innerHTML = "";
+  $("homeEmpty").classList.toggle("hidden", cams.length > 0);
+  const live = currentPage === "home";
+  for (const c of cams) {
+    const card = document.createElement("div");
+    card.className = "recCard";
+    card.innerHTML =
+      (live ? `<img src="/api/cameras/${c.id}/preview.mjpg" alt="">` : `<img alt="">`) +
+      `<div class="meta"><b>${esc(c.name)}</b> · ${esc(c.my_permission)}${c.recording ? " · ● REC" : ""}` +
+      `<br><span>${esc(c.owner_name ?? "unassigned")} @ ${esc(c.ip || "—")}</span></div>` +
+      `<div class="acts"><button data-act="open">Open live</button></div>`;
+    const openBtn = card.querySelector<HTMLButtonElement>('[data-act="open"]');
+    if (openBtn) {
+      openBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); selectCamera(c); showPage("live"); };
+    }
+    card.onclick = (): void => { selectCamera(c); showPage("live"); };
+    g.appendChild(card);
+  }
+}
 
 // ---- stage -----------------------------------------------------------------
 function setMode(m: "live" | "play"): void {
@@ -538,6 +570,7 @@ async function loadRecordings(): Promise<void> {
   }
   renderTimeline();
   renderGrid();
+  $("dashRecs").textContent = recordingsCache.length + " files";
 }
 
 // ---- snapshots page ----------------------------------------------------------
@@ -707,6 +740,7 @@ async function pollGlobalDisk(): Promise<void> {
     const s = await api<{ disk: { total: number; free: number; used_percent: number } }>("/api/status");
     $<HTMLDivElement>("diskBar").style.width = (s.disk.used_percent || 0) + "%";
     $("diskInfo").textContent = fmt(s.disk.free) + " free of " + fmt(s.disk.total) + " (" + (s.disk.used_percent || 0) + "% used)";
+    $("dashDisk").textContent = fmt(s.disk.free) + " free";
   } catch { /* not an admin: leave disk tile dashed */ }
 }
 
@@ -751,6 +785,7 @@ function showApp(user: AuthUser): void {
 }
 
 $<HTMLButtonElement>("currentUser").onclick = (): void => showPage("settings");
+$<HTMLButtonElement>("logoBtn").onclick = (): void => showPage("home");
 
 async function loadUsers(): Promise<void> {
   try {

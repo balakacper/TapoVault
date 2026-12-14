@@ -4,8 +4,8 @@
 <title>TapoVault</title>
 <style>
 :root{
-  --bg:#0c0d0f; --bg-alt:#141619; --card:#15171b; --card2:#1d2026; --line:#23262c;
-  --text:#e8e8ea; --muted:#9a9aa5; --selected:#46586e; --selected-hi:#5b7186;
+  --bg:#0c0d0f; --bg-alt:#141619; --card:#15171b; --card2:#1d2026; --line:#272b33;
+  --text:#e8e8ea; --muted:#a8a8b3; --selected:#4a6f92; --selected-hi:#5f84a8;
   --danger:#e5484d; --amber:#e8a13a;
 }
 *{box-sizing:border-box}
@@ -31,16 +31,19 @@ select#camSwitch{width:auto;min-width:190px;padding:6px 10px;font-size:14px}
 /* ---- layout + Frigate-style icon rail ---- */
 .layout{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0;max-width:none;margin:0;padding:0;align-items:start}
 nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 0;background:var(--bg-alt);border-right:1px solid var(--line)}
-.logoMark{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:#8fb4d8;margin-bottom:20px}
+.logoMark{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--selected);border:1px solid var(--line);border-radius:8px;margin-bottom:20px;padding:0;cursor:pointer;flex:none}
 .sideBtn{position:relative;width:36px;height:36px;margin:0 10px 8px;padding:6px;display:flex;align-items:center;justify-content:center;border-radius:8px;border:0;background:var(--card2);color:#b9bcc4;cursor:pointer;flex:none}
 .sideBtn svg{width:20px;height:20px}
 .sideBtn:hover{background:#262a31;color:#fff}
 .sideBtn.active{background:var(--selected);color:#fff;font-weight:700}
 .sideBtn.hidden{display:none}
-.sideBtn::after{content:attr(data-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%) translateX(-4px);background:#23262c;border:1px solid var(--line);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:60}
+.sideBtn::after{content:attr(data-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%) translateX(-4px);background:#272b33;border:1px solid var(--line);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:60}
 .sideBtn:hover::after{opacity:1;transform:translateY(-50%) translateX(0)}
 .navSpacer{flex:1}
 .contentWrap{padding:16px 18px;min-width:0}
+@media(min-width:981px){
+  .sideBtn[data-page="home"]{display:none}
+}
 @media(max-width:980px){
   .layout{grid-template-columns:1fr}
   .contentWrap{padding:12px 12px calc(88px + env(safe-area-inset-bottom))}
@@ -98,8 +101,8 @@ a.btnlink{color:#8ab4ff;text-decoration:none;font-size:13.5px;padding:9px 6px}
 a.btnlink:hover{text-decoration:underline}
 pre{background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto}
 .timeline{position:relative;height:40px;background:#0a0b0d;border:1px solid var(--line);border-radius:6px;margin:8px 0 4px;overflow:hidden}
-.timeline .seg{position:absolute;top:6px;bottom:6px;min-width:4px;border-radius:3px;border:0;background:#46586ea8;padding:0;cursor:pointer}
-.timeline .seg:hover{background:#5b7186}
+.timeline .seg{position:absolute;top:6px;bottom:6px;min-width:4px;border-radius:3px;border:0;background:#4a6f92a8;padding:0;cursor:pointer}
+.timeline .seg:hover{background:#5f84a8}
 .timeline .seg.live{background:#e5484dc9;animation:blink 1.2s infinite}
 .timeline .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
 .axis{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:8px;font-variant-numeric:tabular-nums}
@@ -117,7 +120,7 @@ pre{background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10
 label{display:block;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 5px}
 label.small{text-transform:none;letter-spacing:0;font-size:13px;font-weight:400;color:var(--text);display:flex;gap:8px;align-items:center}
 input,select{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0c0d10;color:var(--text);font-size:14px}
-input:focus,select:focus{outline:none;border-color:var(--selected-hi);box-shadow:0 0 0 2px #46586e55}
+input:focus,select:focus{outline:none;border-color:var(--selected-hi);box-shadow:0 0 0 2px #4a6f9255}
 input:disabled,select:disabled{opacity:.45}
 input[type=checkbox]{appearance:none;-webkit-appearance:none;width:38px!important;height:22px;border-radius:999px;background:#262a31;border:1px solid var(--line);position:relative;cursor:pointer;flex:none;margin:0;padding:0;transition:background .15s}
 input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#c9ccd1;transition:transform .15s,background .15s}
@@ -141,6 +144,11 @@ code{background:#0c0d10;border:1px solid var(--line);padding:1px 5px;border-radi
 button,select,input,a{touch-action:manipulation}
 body{-webkit-tap-highlight-color:transparent}
 .sideBtn .navLabel{display:none}
+@media(min-width:981px){
+  /* Desktop: don't let the 16:9 stage exceed the viewport height (transport
+     bar must stay visible without scrolling); center it in the column. */
+  .stage{width:min(100%,calc((100dvh - 250px)*16/9));margin-inline:auto}
+}
 </style></head>
 <body>
 <div id="authScreen">
@@ -177,9 +185,8 @@ body{-webkit-tap-highlight-color:transparent}
 <main id="appMain" class="hidden">
 <div class="layout">
   <nav id="sideNav">
-    <div class="logoMark" title="TapoVault">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v4M20.5 12h-4M12 20.5v-4M3.5 12h4"/></svg>
-    </div>
+    <button class="logoMark" id="logoBtn" title="TapoVault — go to Live" aria-label="TapoVault home"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 8.2v7.6c0 .8.9 1.3 1.6.9l6-3.8c.6-.4.6-1.4 0-1.8l-6-3.8c-.7-.4-1.6.1-1.6.9z"/></svg></button>
+    <button class="sideBtn" data-page="home" data-label="Home" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.8 12 3.5l8.5 7.3"/><path d="M5.8 9.2V19a1.5 1.5 0 0 0 1.5 1.5h3.4v-6h2.6v6h3.4a1.5 1.5 0 0 0 1.5-1.5V9.2"/></svg><span class="navLabel">Home</span></button>
     <button class="sideBtn active" data-page="live" data-label="Live" aria-label="Live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.2 21 7v10l-5.5-3.2"/></svg><span class="navLabel">Live</span></button>
     <button class="sideBtn" data-page="playback" data-label="Playback" aria-label="Playback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.3v5.4L15 12z" fill="currentColor" stroke="none"/></svg><span class="navLabel">Playback</span></button>
     <button class="sideBtn" data-page="snapshots" data-label="Snapshots" aria-label="Snapshots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 8h2.5L8.5 5.5h7L17.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.2"/></svg><span class="navLabel">Snapshots</span></button>
@@ -192,6 +199,20 @@ body{-webkit-tap-highlight-color:transparent}
   </nav>
 
   <div class="contentWrap">
+
+    <!-- HOME / DASHBOARD -->
+    <section class="page" id="page-home">
+      <div class="card">
+        <div class="statGrid" style="margin-bottom:12px">
+          <div class="stat"><div class="k">Cameras</div><div class="v" id="dashCams">—</div></div>
+          <div class="stat"><div class="k">Recording now</div><div class="v" id="dashRec">—</div></div>
+          <div class="stat"><div class="k">This camera recordings</div><div class="v" id="dashRecs">—</div></div>
+          <div class="stat"><div class="k">Disk free</div><div class="v" id="dashDisk">—</div></div>
+        </div>
+        <div class="grid" id="homeGrid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))"></div>
+        <p class="muted small hidden" id="homeEmpty">No cameras yet — add one from the Cameras page.</p>
+      </div>
+    </section>
 
     <!-- LIVE -->
     <section class="page active" id="page-live">
