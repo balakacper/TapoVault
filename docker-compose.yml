@@ -1,0 +1,37 @@
+services:
+  taporecorder:
+    build: .
+    container_name: taporecorder
+    user: "1000:1000"
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Warsaw
+      - GO2RTC_CONFIG=/app/go2rtc-config/go2rtc.yaml
+      - MAX_CONCURRENT_RECORDINGS=${MAX_CONCURRENT_RECORDINGS:-4}
+    env_file:
+      # Postgres account-system credentials (PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD), chmod 600, not committed.
+      - ./config/db.env
+    volumes:
+      - ./config:/app/config
+      - ./go2rtc:/app/go2rtc-config
+      # Host folder you picked in the plan -> /recordings inside the container.
+      # The GUI folder picker can only choose subfolders under this mount.
+      - /mnt/2tb/tapo-recordings:/recordings
+    depends_on:
+      - go2rtc
+
+  go2rtc:
+    image: alexxit/go2rtc:latest
+    container_name: tapo-go2rtc
+    # Host networking: go2rtc must reach the camera on the LAN and serve
+    # WebRTC/RTSP to browsers without NAT port juggling (same as jellyfin).
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Warsaw
+    volumes:
+      # RW on purpose: the GUI writes go2rtc.yaml, and go2rtc's config API
+      # (PUT /api/streams) persists+applies changes to this same file.
+      # go2rtc does NOT reload the file on change by itself.
+      - ./go2rtc:/config
