@@ -5,7 +5,7 @@ Account**, watch the live picture, press **Record**, and the video is saved
 as segmented MP4/MKV files into a folder you choose on this server.
 Manual recording only (nothing auto-starts after a reboot).
 
-Plan & rationale: see [`PLAN.md`](PLAN.md).
+Plan & rationale: see [`docs/planning/PLAN.md`](docs/planning/PLAN.md).
 
 ## Run
 
@@ -145,4 +145,4 @@ are public shells, `/api/auth/me|login|register` handle sign-in.
   the camera's SD card** via the `pytapo` library (log in to the camera as
   `admin` with your TP-Link *cloud* password, list recordings by date,
   download over the LAN, remux to MP4 with ffmpeg — firmware-dependent,
-  see PLAN.md §2/§10).
+  see docs/planning/PLAN.md §2/§10).

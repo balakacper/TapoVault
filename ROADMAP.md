@@ -75,7 +75,7 @@ with camera switcher, Docker Compose deployment.
 
 ## Phase 3 — Tapo-specific & platform
 
-10. **SD-card downloads via pytapo** (M, detailed in `MULTIUSER_PLAN.md` §2)
+10. **SD-card downloads via pytapo** (M, detailed in `docs/planning/MULTIUSER_PLAN.md` §2)
     Cloud-password login *to the camera on the LAN*, list recordings by
     date, download+remux. Firmware `encrypt_type` caveats apply.
 11. **Camera discovery** (M)
@@ -104,7 +104,7 @@ with camera switcher, Docker Compose deployment.
 
 - Two-way talk / siren via the proprietary Tapo protocol (go2rtc
   `tapo://`): fragile across firmwares (401/LAT issues) and out of scope
-  for a recorder; documented as rejected in `PLAN.md` research.
+  for a recorder; documented as rejected in `docs/planning/PLAN.md` research.
 - AI object detection in-process: peers that do this (Frigate/Viseron)
   are detector-first products; TapoVault can *consume* camera/ONVIF
   events instead of competing there.
