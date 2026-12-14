@@ -6,7 +6,10 @@ preview and the recording never fight over the camera's one stream slot.
 Credentials live only in config/settings.json (chmod 600) and the generated
 go2rtc.yaml; they are never returned by the API or written to logs.
 """
+import base64
 import hashlib
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
 import json
 import os
 import re
@@ -1569,6 +1572,9 @@ def cameras_recording_settings(cid: int, inp: RecSettingsIn, request: Request,
 @app.delete("/api/cameras/{cid}")
 def cameras_delete(cid: int, request: Request, user: dict = Depends(get_current_user)):
     cam, perm = get_cam_or_404(cid, user, "owner")
+    _t = _ptz_timers.pop(cid, None)
+    if _t:
+        _t.cancel()
     rec = camera_recorders.pop(cid, None)
     if rec and rec.running:
         rec.stop()
@@ -1824,6 +1830,186 @@ def camera_snapshot(cid: int, user: dict = Depends(get_current_user)):
     if r.returncode != 0 or not out.exists():
         raise HTTPException(502, sanitize(r.stderr or "snapshot failed", cam_settings(cam))[:300])
     return {"path": str(out.relative_to(RECORDINGS_ROOT))}
+
+
+# ---------------------------------------------------------------- PTZ (ONVIF)
+# Tapo exposes all ONVIF services on http://<ip>:2020/onvif/service with
+# WS-Security UsernameToken (PasswordDigest = SHA1(nonce+created+password),
+# Base64). Implemented directly over urllib + ElementTree: no zeep/WSDL deps.
+_ptz_cache: dict[str, tuple[float, str]] = {}   # "cid|ip|user" -> (ts, profile_token)
+_ptz_timers: dict[int, threading.Timer] = {}
+
+
+def _onvif_call(cam: dict, action: str, ns_uri: str, body_inner: str) -> ET.Element:
+    s = cam_settings(cam)
+    ip = (s["camera_ip"] or "").strip()
+    user = s["camera_username"]
+    pw = s["camera_password"]
+    nonce_raw = secrets.token_bytes(20)
+    nonce_b64 = base64.b64encode(nonce_raw).decode()
+    created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    digest = base64.b64encode(hashlib.sha1(nonce_raw + created.encode() + pw.encode()).digest()).decode()
+    envelope = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:wsa="http://www.w3.org/2005/08/addressing" '
+        'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" '
+        'xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">'
+        '<soap:Header>'
+        '<wsse:Security soap:mustUnderstand="true">'
+        '<wsse:UsernameToken>'
+        f'<wsse:Username>{xml_escape(user)}</wsse:Username>'
+        f'<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{digest}</wsse:Password>'
+        f'<wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{nonce_b64}</wsse:Nonce>'
+        f'<wsu:Created>{created}</wsu:Created>'
+        '</wsse:UsernameToken>'
+        '</wsse:Security>'
+        f'<wsa:Action soap:mustUnderstand="true">{ns_uri}/{action}</wsa:Action>'
+        '</soap:Header>'
+        f'<soap:Body>{body_inner}</soap:Body>'
+        '</soap:Envelope>'
+    )
+    req = urllib.request.Request(f"http://{ip}:2020/onvif/service",
+                                 data=envelope.encode(), method="POST",
+                                 headers={"Content-Type": "text/xml; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"ONVIF HTTP {e.code} on {action}")
+    root = ET.fromstring(raw)
+    for el in root.iter():
+        if _local(el.tag) == "Fault":
+            msg = ""
+            for sub in el.iter():
+                if _local(sub.tag) in ("faultstring", "faultString") and sub.text:
+                    msg = sub.text.strip()
+                    break
+            raise RuntimeError(f"ONVIF fault on {action}: {msg or 'unknown'}")
+    return root
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def ptz_profile(cam: dict) -> str:
+    key = f"{cam['id']}|{cam['ip']}|{cam['username']}"
+    hit = _ptz_cache.get(key)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    try:
+        root = _onvif_call(cam, "GetProfiles", "http://www.onvif.org/ver10/media/wsdl",
+                           '<GetProfiles xmlns="http://www.onvif.org/ver10/media/wsdl"/>')
+    except Exception:
+        if hit:
+            return hit[1]  # stale token is better than failing Stop/Move
+        raise
+    token = None
+    for el in root.iter():
+        # Tapo uses <Profiles token="profile_1"> (plural); standard ONVIF may use <Profile>.
+        if _local(el.tag) in ("Profile", "Profiles"):
+            token = el.attrib.get("token") or el.attrib.get("Token")
+            if not token:
+                for sub in el.iter():
+                    if _local(sub.tag) == "token" and sub.text:
+                        token = sub.text.strip()
+                        break
+            break
+    if not token:
+        if hit:
+            return hit[1]
+        raise RuntimeError("camera returned no media profile")
+    _ptz_cache[key] = (time.time(), token)
+    return token
+
+
+def _ptz_stop_inner(cam: dict) -> None:
+    tok = xml_escape(ptz_profile(cam))
+    _onvif_call(cam, "Stop", "http://www.onvif.org/ver20/ptz/wsdl",
+                '<Stop xmlns="http://www.onvif.org/ver20/ptz/wsdl">'
+                f'<ProfileToken>{tok}</ProfileToken>'
+                '<PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>')
+
+
+def _ptz_watchdog(cid: int, cam: dict) -> None:
+    _ptz_timers.pop(cid, None)
+    try:
+        _ptz_stop_inner(cam)
+    except Exception:
+        pass
+
+
+def ptz_move(cam: dict, direction: str, speed: float) -> None:
+    cid = cam["id"]
+    old = _ptz_timers.pop(cid, None)
+    if old:
+        old.cancel()
+    ns = "http://www.onvif.org/ver20/ptz/wsdl"
+    tok = xml_escape(ptz_profile(cam))
+    if direction == "home":
+        try:
+            _onvif_call(cam, "GotoHomePosition", ns,
+                        f'<GotoHomePosition xmlns="{ns}"><ProfileToken>{tok}</ProfileToken></GotoHomePosition>')
+        except Exception:
+            _onvif_call(cam, "AbsoluteMove", ns,
+                        f'<AbsoluteMove xmlns="{ns}"><ProfileToken>{tok}</ProfileToken>'
+                        '<Position><tt:PanTilt xmlns:tt="http://www.onvif.org/ver10/schema" x="0" y="0"/>'
+                        '<tt:Zoom xmlns:tt="http://www.onvif.org/ver10/schema" x="0"/></Position>'
+                        '<Speed><tt:PanTilt xmlns:tt="http://www.onvif.org/ver10/schema" x="0.5" y="0.5"/>'
+                        '<tt:Zoom xmlns:tt="http://www.onvif.org/ver10/schema" x="0.5"/></Speed></AbsoluteMove>')
+        return
+    vel = {"left": (-speed, 0.0), "right": (speed, 0.0),
+           "up": (0.0, speed), "down": (0.0, -speed)}[direction]
+    _onvif_call(cam, "ContinuousMove", ns,
+                f'<ContinuousMove xmlns="{ns}"><ProfileToken>{tok}</ProfileToken>'
+                f'<Velocity><tt:PanTilt xmlns:tt="http://www.onvif.org/ver10/schema" x="{vel[0]}" y="{vel[1]}"/>'
+                '<tt:Zoom xmlns:tt="http://www.onvif.org/ver10/schema" x="0"/></Velocity>'
+                '<Timeout>PT5S</Timeout></ContinuousMove>')
+    timer = threading.Timer(4.0, _ptz_watchdog, args=(cid, cam))
+    timer.daemon = True
+    _ptz_timers[cid] = timer
+    timer.start()
+
+
+class PtzIn(BaseModel):
+    direction: str = "right"
+    speed: float = 0.6
+
+
+@app.post("/api/cameras/{cid}/ptz/move")
+def ptz_move_ep(cid: int, inp: PtzIn, request: Request, user: dict = Depends(get_current_user)):
+    cam, perm = get_cam_or_404(cid, user, "manage")
+    if inp.direction not in ("left", "right", "up", "down", "home", "stop"):
+        raise HTTPException(400, "Invalid PTZ direction.")
+    speed = min(1.0, max(0.1, float(inp.speed or 0.6)))
+    try:
+        if inp.direction == "stop":
+            old = _ptz_timers.pop(cid, None)
+            if old:
+                old.cancel()
+            _ptz_stop_inner(cam)
+        else:
+            ptz_move(cam, inp.direction, speed)
+    except Exception as e:
+        log_event(f"[ptz] move failed cam={cid} dir={inp.direction}: {type(e).__name__}: {str(e)[:120]}")
+        raise HTTPException(502, "PTZ command failed: " + sanitize(str(e), cam_settings(cam))[:200])
+    audit(user, cid, f"ptz:{inp.direction}", request)
+    log_event(f"[ptz] cam={cid} dir={inp.direction} speed={speed} by={user['username']}")
+    return {"ok": True, "direction": inp.direction}
+
+
+@app.post("/api/cameras/{cid}/ptz/stop")
+def ptz_stop_ep(cid: int, request: Request, user: dict = Depends(get_current_user)):
+    cam, perm = get_cam_or_404(cid, user, "manage")
+    old = _ptz_timers.pop(cid, None)
+    if old:
+        old.cancel()
+    try:
+        _ptz_stop_inner(cam)
+    except Exception as e:
+        raise HTTPException(502, "PTZ stop failed: " + sanitize(str(e), cam_settings(cam))[:200])
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- GUI

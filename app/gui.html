@@ -149,6 +149,9 @@ body{-webkit-tap-highlight-color:transparent}
      bar must stay visible without scrolling); center it in the column. */
   .stage{width:min(100%,calc((100dvh - 250px)*16/9));margin-inline:auto}
 }
+#ptzPad{position:absolute;right:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,44px);gap:4px;z-index:5}
+.ptzBtn{width:44px;height:44px;padding:0;font-size:17px;background:#00000080;border:1px solid #ffffff2a;color:#fff;backdrop-filter:blur(4px);touch-action:none;user-select:none;-webkit-user-select:none}
+.ptzBtn:active{background:var(--selected)}
 </style></head>
 <body>
 <div id="authScreen">
@@ -229,6 +232,11 @@ body{-webkit-tap-highlight-color:transparent}
           <div class="hud tl"><span class="livedot"></span><span id="liveBadge">LIVE</span></div>
           <div class="hud tr badge" id="hudClock">--:--:--</div>
           <div class="hud bl"><span id="hudCam">—</span><span id="recBadge" class="hidden recin">● REC <span id="recElapsed">0:00:00</span></span></div>
+      <div id="ptzPad" class="hidden">
+        <span></span><button class="ptzBtn" data-dir="up" aria-label="Pan up">▲</button><span></span>
+        <button class="ptzBtn" data-dir="left" aria-label="Pan left">◀</button><button class="ptzBtn" data-dir="home" aria-label="Go to home position">⌂</button><button class="ptzBtn" data-dir="right" aria-label="Pan right">▶</button>
+        <span></span><button class="ptzBtn" data-dir="down" aria-label="Pan down">▼</button><span></span>
+      </div>
         </div>
         <div class="transport">
           <button class="primary big" id="startBtn">⏺ Record</button>

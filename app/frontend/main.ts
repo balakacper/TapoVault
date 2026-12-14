@@ -278,6 +278,11 @@ function camBody(): Record<string, unknown> {
   };
 }
 
+function updatePtzVisibility(): void {
+  const show = mode === "live" && can(selected?.my_permission, "manage");
+  $("ptzPad").classList.toggle("hidden", !show);
+}
+
 function applyPerms(): void {
   const perm = selected?.my_permission ?? null;
   const hasCam = !!selected;
@@ -299,6 +304,7 @@ function applyPerms(): void {
   $("recPermHint").classList.toggle("hidden", canRecord || !hasCam);
   $("recPermHint").textContent = canRecord ? "" : "Recording settings need record access — ask the camera owner.";
   $("navSharing").classList.toggle("hidden", perm !== "owner");
+  updatePtzVisibility();
 }
 
 $<HTMLSelectElement>("camSwitch").onchange = (): void => {
@@ -425,7 +431,40 @@ function setMode(m: "live" | "play"): void {
   $("previewFull").classList.toggle("hidden", m !== "live");
   $("backLiveBtn").classList.toggle("hidden", m !== "play");
   $("recBadge").classList.toggle("hidden", m !== "live" || !isRecording);
+  updatePtzVisibility();
 }
+
+// PTZ pad: hold to move (re-sends every 800 ms), release sends Stop.
+// The server also has a 4 s watchdog Stop, so a stuck button can't run away.
+let ptzTimer: number | undefined;
+async function ptzSend(dir: string): Promise<void> {
+  if (!selected) return;
+  try { await api(`/api/cameras/${selected.id}/ptz/move`, jsonOpts("POST", { direction: dir, speed: 0.6 })); }
+  catch { /* watchdog on the server still stops the camera */ }
+}
+async function ptzStopSend(): Promise<void> {
+  if (!selected) return;
+  try { await api(`/api/cameras/${selected.id}/ptz/stop`, { method: "POST" }); } catch { /* watchdog stops anyway */ }
+}
+document.querySelectorAll<HTMLButtonElement>(".ptzBtn[data-dir]").forEach((btn) => {
+  const dir = btn.dataset.dir ?? "";
+  btn.addEventListener("pointerdown", (e: Event) => {
+    e.preventDefault();
+    void ptzSend(dir);
+    if (dir !== "home") {
+      window.clearInterval(ptzTimer);
+      ptzTimer = window.setInterval(() => { void ptzSend(dir); }, 800);
+    }
+  });
+  const stop = (): void => {
+    window.clearInterval(ptzTimer);
+    if (dir !== "home") void ptzStopSend();
+  };
+  btn.addEventListener("pointerup", stop);
+  btn.addEventListener("pointercancel", stop);
+  btn.addEventListener("pointerleave", stop);
+  btn.addEventListener("contextmenu", (e: Event) => e.preventDefault());
+});
 
 function setPreview(): void {
   if (!selected) { $<HTMLImageElement>("preview").removeAttribute("src"); return; }
