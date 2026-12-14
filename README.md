@@ -1,148 +1,168 @@
-# TapoVault (Tapo C500)
+# TapoVault
 
-Docker app with a web GUI: connect to your Tapo camera with its **Camera
-Account**, watch the live picture, press **Record**, and the video is saved
-as segmented MP4/MKV files into a folder you choose on this server.
-Manual recording only (nothing auto-starts after a reboot).
+Self-hosted, multi-user NVR for TP-Link Tapo cameras (tested on the Tapo C500).
+Watch live feeds, control pan/tilt, and record to your own disk — with
+per-user accounts, per-camera permissions, and everything kept on your LAN.
+No cloud, no Tapo Care subscription, no footage leaving your network.
 
-Plan & rationale: see [`docs/planning/PLAN.md`](docs/planning/PLAN.md).
+![CI](https://github.com/balakacper/TapoVault/actions/workflows/ci.yml/badge.svg)
+![License MIT](https://img.shields.io/badge/license-MIT-blue)
 
-## Run
+## Features
+
+- **Multi-camera, multi-user** — PostgreSQL-backed accounts (admin/user roles),
+  each user adds and owns their own cameras and shares them with
+  `view` / `record` / `manage` permissions. Nobody sees cameras they have
+  no access to.
+- **Live view** — in-browser MJPEG preview per camera, served by the app
+  itself (no extra ports exposed to the browser), plus a dashboard with
+  live tiles for all your cameras.
+- **PTZ control** — pan/tilt pad on the live view (ONVIF, hold-to-move,
+  server-side watchdog stop), needs `manage` permission.
+- **Manual recording** — segmented MP4 (fragmented) or MKV files,
+  stream-copy video (no re-encode), audio transcoded to AAC for MP4,
+  per-camera segment length/retention, auto-reconnect on drops.
+- **Playback** — 24 h timeline scrubber, thumbnail grid grouped by day,
+  in-browser player, downloads, snapshots gallery.
+- **Secure by design** — Argon2id password hashing, DB-backed sessions,
+  camera credentials encrypted at rest (AES/Fernet), login throttling,
+  full audit log (record start/stop, shares, credential changes…).
+- **Camera-friendly** — handles Tapo’s one-viewer-per-stream limit via a
+  go2rtc relay, and includes a workaround for Tapo’s per-IP login lockouts.
+
+## Quick start
+
+### Requirements
+
+- Docker + Docker Compose
+- A Tapo camera on the same LAN, with a **Camera Account** created in the
+  Tapo app (camera settings → Advanced Settings → Camera Account).
+  Note: this is a *per-camera* login for local RTSP/ONVIF — different from
+  your TP-Link cloud account password.
+- PostgreSQL 19 reachable from the host (a standalone container is fine)
+
+### 1. Create the database and role
+
+```sql
+CREATE ROLE taporecorder_app LOGIN PASSWORD 'change-me-to-a-strong-password';
+CREATE DATABASE taporecorder OWNER taporecorder_app;
+```
+
+### 2. Configure and run
 
 ```bash
-cd /path/to/tapovault
+git clone https://github.com/balakacper/TapoVault.git
+cd TapoVault
+cp config/db.env.example config/db.env
+chmod 600 config/db.env
+# edit config/db.env (and the recordings bind mount in docker-compose.yml
+# to point at a folder you own, e.g. ./recordings with uid 1000 ownership)
 docker compose up -d --build
 ```
 
-- GUI: <http://<server-ip>:8099> — frontend is **TypeScript**
-  (`app/frontend/main.ts`, compiled by the multi-stage Dockerfile to
-  `/app/static/gui.js` and served at `/gui.js`); backend is Python/FastAPI.
-  Note: rebuilding (`docker compose up -d --build`) restarts the app
-  container and stops any active recording — press Record again afterwards.
-- Recordings on the host: **`/path/to/recordings`** (bind-mounted to
-  `/recordings` in the container). Change the target in
-  `docker-compose.yml` if you ever want a different host folder — the GUI
-  picker can only choose subfolders under that mount.
-- Containers: `taporecorder` (GUI + ffmpeg recorder), `tapo-go2rtc`
-  (stream relay/preview, ports 1984/8554). Both use host networking so they
-  can reach the camera on your LAN. **LAN only** —
-  do not expose these ports to the internet.
+Open `http://<your-server>:8099` and create the first account — it becomes
+the admin automatically. Then use **+ Add camera**, run **Test connection**,
+save, and you’re live.
 
-## One-time setup on the camera (phone, Tapo app)
+> The app container runs as uid `1000`; make sure your recordings folder is
+> writable by that user (e.g. `chown 1000:1000 /path/to/recordings`).
 
-1. Open the Tapo app → your C500 → ⚙️ → **Advanced Settings → Camera Account**.
-   Create a username + password (6–32 chars). This is a *per-camera* login
-   for local RTSP — **not** your TP-Link cloud account password.
-2. Note the camera's IP (device info in the app). On your router, set a
-   **DHCP reservation** for the camera so its IP never changes.
-3. Optional but recommended: if RTSP recording refuses to start, remember
-   TP-Link allows only **two of three** at once: Tapo Care cloud, SD-card
-   recording, and NVR/RTSP recording. Disable one of the first two for this
-   camera if needed.
+## Cameras & permissions
 
-## Use the GUI
+| Permission | Can do |
+|---|---|
+| `view` | Live preview, playback + downloads, snapshots |
+| `record` | …plus start/stop recording and its settings (format, segment length, retention, audio) |
+| `manage` | …plus edit camera connection, delete recordings, PTZ |
+| `owner` | …plus share the camera, transfer ownership, delete the camera |
 
-1. **Cameras tab — Camera connection:** name, camera IP, Camera Account
-   username/password, stream (`stream1` = HD 1080p, `stream2` = SD).
-2. Click **Test connection** (runs `ffprobe`; shows codec/resolution or the
-   exact error, e.g. authentication failed).
-3. **Save settings.** The password is stored only in
-   `config/settings.json` (chmod 600) and the generated `go2rtc/go2rtc.yaml`;
-   it is never shown again in the GUI or logs. Leave the password field
-   blank to keep the saved one. Saving also applies the new stream to the
-   running go2rtc instantly via its API (go2rtc does not reload its config
-   file by itself; the file on disk keeps the setting across restarts).
-4. Live preview appears as an MJPEG stream served by this app itself on
-   port 8099 (`/api/cameras/<id>/preview.mjpg`, via ffmpeg from the go2rtc relay — browsers
-   can't play RTSP directly, and this way the browser never needs to reach
-   go2rtc's ports 1984/8555). The "fullscreen" link next to it opens the
-   same MJPEG preview full-window (`/preview-full`); the go2rtc WebRTC UI
-   itself remains available manually at `:1984` (its ICE/UDP path can be
-   finicky from some browsers/networks). The relay also
-   solves Tapo's "one viewer per stream" limit: preview + recording share
-   the single go2rtc→camera connection.
-5. **Recording tab — format:** MP4 or MKV,
-   segment length, audio on/off, optional retention (days / max GB,
-   0 = off — oldest files are deleted first). Files land in a per-owner/per-camera folder automatically.
-6. **Record** button starts ffmpeg; **Stop** finalizes the current file.
-   If Wi-Fi/camera drops, ffmpeg reconnects every ~5 s automatically and
-   the error is shown in the GUI.
-7. **Playback tab:** **Play** recordings in the stage player,
-   **download**, or **delete**. Files on disk:
-   `<subfolder>/<camera>/YYYY-MM-DD/YYYY-MM-DD_HH-MM-SS.mp4|mkv`.
+Admins have owner-equivalent access to all cameras and manage user
+accounts (**Users** tab). Owners share cameras from the **Sharing** tab.
+Sharing — not adding the same physical camera twice — is the supported
+way for two people to use one camera.
 
-## Accounts (PostgreSQL 19)
+## Recording
 
-User accounts live in the existing `postgres:19` container
-(`<your-postgres-container>`, port 5432) in a dedicated database **`taporecorder`**
-(role `taporecorder_app`; credentials in `config/db.env`, chmod 600, passed
-to the app container via `env_file`). Passwords are hashed with
-**Argon2id** (time=3, memory=64 MiB, parallelism=4; legacy PBKDF2 hashes
-are upgraded transparently on login). Sessions are random tokens hashed in
-the `sessions` table, sent as a 7-day HttpOnly `tr_session` cookie. All
-data routes (settings, status, record, recordings, preview, thumb,
-snapshot) require login; `/`, `/gui.js`, `/preview-full` and `/api/health`
-are public shells, `/api/auth/me|login|register` handle sign-in.
+- Press **⏺ Record** on the Live page; **⏹ Stop** finalizes the current file.
+- Files land in `<recordings>/<owner>/<camera>/<YYYY-MM-DD>/`, one per
+  segment (default 10 minutes, configurable per camera).
+- Optional **retention** (days and/or max GB, per camera) deletes oldest
+  files first — scoped strictly to that camera’s folder.
+- `MAX_CONCURRENT_RECORDINGS` (compose env, default `4`) caps how many
+  cameras may record at once.
+- Recording is manual by design and does **not** auto-start after a
+  restart or rebuild — scheduled/motion modes are on the roadmap
+  (see `ROADMAP.md`).
 
-- **First run:** open the GUI — with no users in the DB, the login screen
-  switches to “Create account” and the first registered user becomes
-  **admin** automatically.
-- **Roles:** admins can create/delete other users (System tab → Admin
-  section) and are the only ones who can register new accounts afterwards.
-  Regular users can change their own password (System tab) and use the app.
-- **Reset accounts** (back to first-run state):
-  `docker exec <your-postgres-container> sh -c 'psql -U $POSTGRES_USER -d taporecorder -c "DELETE FROM users;"'`
-  (sessions cascade-delete with their users.)
+## Configuration
+
+| Setting | Where | Notes |
+|---|---|---|
+| DB credentials | `config/db.env` (from `db.env.example`) | `PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD` |
+| Recordings location | bind mount in `docker-compose.yml` | edit the host path to your disk |
+| Concurrent recordings | `MAX_CONCURRENT_RECORDINGS` env | default `4` |
+| Timezone | `TZ` env in compose | default `Europe/Warsaw` |
+| Camera passwords | encrypted in DB | master key in `config/camera.key` (auto-generated, 0600) — **back it up**; losing it means re-entering camera credentials |
+
+Ports: the app listens on **8099** (host networking, LAN-facing).
+go2rtc is bound to **loopback only** (1984/8554/8555) — its API/RTSP have
+no auth of their own, and the browser never talks to go2rtc directly.
 
 ## Security notes
 
-- **Never commit:** `config/settings.json`, `config/db.env`,
-  `config/camera.key` (Fernet master key for camera passwords — losing it
-  means re-entering camera credentials), `config/camera-ips.txt`,
-  `go2rtc/go2rtc.yaml` (contains camera passwords in stream URLs), and
-  `screenshots/` (home imagery). All are covered by `.gitignore` /
-  `.dockerignore` — verify with `git status` before the first push.
-- **go2rtc is bound to loopback only** (`127.0.0.1:1984/8554/8555`): its
-  API/RTSP have no auth of their own, and the browser never talks to it
-  directly (preview/recording go through this app), so nothing LAN-wide
-  can pull streams or read stream URLs. Keep it that way.
-- **Login throttling:** 5 failed app logins for a username+IP lock it for
-  5 minutes (429). Camera-login failures are worse: the camera bans the
-  source IP — camera traffic is pinned to source `<spare-lan-ip>` by
-  `tapo-cam-route.service`; don’t hammer Test with wrong credentials.
-- **Transport:** designed for a trusted home LAN over HTTP. For any
-  access beyond that, put it behind an HTTPS reverse proxy (the session
-  cookie automatically gets `Secure` when the request scheme is https).
-- If your PostgreSQL instance publishes `5432` on the LAN, note that the
-  app itself uses a least-privilege role that owns only its own database.
+- Hashes: Argon2id for user passwords (legacy PBKDF2 upgraded on login);
+  sessions are random tokens hashed in the DB (7-day HttpOnly cookie).
+- Login throttling: 5 failed attempts lock a username+IP for 5 minutes.
+- Camera passwords are Fernet-encrypted in the database and never returned
+  by the API or written to logs.
+- **Never commit:** `config/settings.json` (legacy), `config/db.env`,
+  `config/camera.key`, `config/camera-ips.txt`, `go2rtc/go2rtc.yaml`
+  (contains camera passwords in stream URLs), or `screenshots/` — all
+  covered by `.gitignore` / `.dockerignore`; verify with `git status`.
+- Designed for a trusted home LAN over HTTP. For remote access put it
+  behind an HTTPS reverse proxy (the session cookie gains `Secure`
+  automatically when the request scheme is https).
 
-## Notes / troubleshooting
+## Troubleshooting
 
-- **Tapo per-IP login ban:** repeated failed RTSP logins make the camera
-  reject that source IP (401 even with correct credentials, while the same
-  credentials work from another device). This server was banned on its
-  primary IP `<server-ip>` after the many diagnostic attempts, so camera
-  traffic is pinned to a spare LAN IP: alias `<spare-lan-ip>` on `<lan-interface>` +
-  host route `<camera-ip>/32 dev <lan-interface> src <spare-lan-ip>` (camera IP),
-  applied by the enabled systemd unit `tapo-cam-route.service`
-  (`/etc/systemd/system/tapo-cam-route.service`). Verified working:
-  `video h264 1920x1080, audio pcm_alaw`. Reserve `<spare-lan-ip>` for the
-  server in your router’s DHCP settings so nothing else gets assigned it,
-  and avoid repeated wrong-password attempts (keep the GUI’s working-login
-  save warning intact — a successful Test records the working fingerprint).
-  To roll back: `systemctl disable --now tapo-cam-route.service`.
+- **`401 Unauthorized` on Test** — the username/password pair isn’t the
+  camera’s. Use the per-camera **Camera Account** (not your TP-Link cloud
+  login). The GUI warns when you save credentials different from the last
+  login that passed a test.
+- **Camera suddenly rejects even correct logins from the server, but works
+  from your phone/PC** — Tapo bans a source IP after repeated failures.
+  Stop trying, wait for the lockout to expire or reboot the camera in the
+  app, and route server→camera traffic via a spare LAN IP
+  (`ip addr add <spare-ip>/24 dev <lan-iface>` +
+  `ip route replace <camera-ip>/32 dev <lan-iface> src <spare-ip>`,
+  persisted by a systemd unit like `tapo-cam-route.service`).
+- **Manually testing with ffprobe in a terminal:** quote the URL —
+  `ffprobe -rtsp_transport tcp 'rtsp://USER:PASS@<camera-ip>:554/stream1'`.
+  Unquoted, a trailing `!`/`$` in the password is mangled by the shell,
+  and `%21`-encoding is not accepted by every camera stack.
+- **Live preview black** — reload the preview; if go2rtc was just
+  restarted it needs a few seconds to reconnect to the camera.
+- **Docker logs:** `docker compose logs -f taporecorder tapo-go2rtc`
 
-- Settings survive restarts (`config/settings.json`); recording does **not**
-  auto-restart (manual mode by design).
-- `docker compose logs -f taporecorder tapo-go2rtc`
-- Test manually from the server (same command the GUI uses):
-  `ffprobe -rtsp_transport tcp rtsp://USER:PASS@CAMERA_IP:554/stream1`
-- Disk: 1080p H.264 copy is roughly 0.5–1.5 GB/h. Check the free space on
-  your recordings disk and set a retention limit if you record a lot.
-- Phase 2 ideas (not in v1): PTZ buttons (C500 is pan/tilt, ONVIF port
-  2020), motion/scheduled recording, multiple cameras, TP-Link cloud
-  auto-discovery, GUI login password, and **downloading clips already on
-  the camera's SD card** via the `pytapo` library (log in to the camera as
-  `admin` with your TP-Link *cloud* password, list recordings by date,
-  download over the LAN, remux to MP4 with ffmpeg — firmware-dependent,
-  see docs/planning/PLAN.md §2/§10).
+## Development
+
+```text
+app/main.py              FastAPI backend (ffmpeg/go2rtc/PostgreSQL)
+app/gui.html             page markup + styles
+app/frontend/main.ts     TypeScript frontend (compiled to static/gui.js)
+docs/planning/           historical design plans
+ROADMAP.md               planned features
+```
+
+```bash
+cd app/frontend && npm ci && npx tsc --noEmit   # type-check
+docker compose up -d --build                    # full rebuild
+```
+
+CI (GitHub Actions) type-checks the frontend, compiles + smoke-imports
+the backend, and builds the Docker image on every push/PR.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Third-party components (notably go2rtc,
+also MIT) are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
