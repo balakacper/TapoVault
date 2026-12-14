@@ -78,7 +78,7 @@ audit_log (   -- optional in phase 2, recommended from the start
 Recordings on disk move to per-owner layout:
 
 ```text
-/mnt/2tb/tapo-recordings/users/<owner_username>/<camera_name>/<YYYY-MM-DD>/<file>.mp4
+/path/to/recordings/users/<owner_username>/<camera_name>/<YYYY-MM-DD>/<file>.mp4
 ```
 
 Playback/thumb/delete/copy-by-path APIs validate that the path belongs to a
@@ -117,8 +117,8 @@ the GUI is per-camera (settings.json remains the migration seed, see §7).
   (go2rtc won't delete config streams at runtime); IDs use a serial and are
   never reused, stream names are `cam_<id>` forever.
 - Per-camera route pinning for IP bans: the current host route pins one
-  camera IP (`192.168.1.82`). **Generalize:** `tapo-cam-route.service`
-  should pin *every* camera IP to the spare source IP `192.168.1.200`
+  camera IP (`<camera-ip>`). **Generalize:** `tapo-cam-route.service`
+  should pin *every* camera IP to the spare source IP `<spare-lan-ip>`
   (service regenerates host routes from a camera-IP list file the app
   writes, or simply pin a rule per camera IP at add-time — design detail
   for implementation phase). New cameras on other LANs are unaffected.
@@ -218,7 +218,7 @@ first admin with files left in place at `Records/Tapo C500/…`.
 - [x] WP2 Permission helpers: owner > manage > record > view; invisible → 404, insufficient → 403
 - [x] WP3 Cameras CRUD, shares (grant/revoke/list), transfer, `/api/users/public`, duplicate-IP warning, claim-legacy (admin)
 - [x] WP4 (core) RecorderManager-style per-camera recorders (`camera_recorders`), go2rtc `cam_<id>` streams (PUT live + written config), per-camera record/status/preview/snapshot, per-owner folders `users/<owner>/<camera>/<date>/`, retention scoped to each camera folder, `MAX_CONCURRENT_RECORDINGS` limit
-- [x] WP4 (ban route) generalized: app writes `config/camera-ips.txt`; host script `/usr/local/lib/tapo-cam-routes.sh` + `tapo-cam-route.service` pin every listed LAN camera IP to source `192.168.1.200` (verified apply/remove with a dummy IP; `.82` retains src `.200`).
+- [x] WP4 (ban route) generalized: app writes `config/camera-ips.txt`; host script `/usr/local/lib/tapo-cam-routes.sh` + `tapo-cam-route.service` pin every listed LAN camera IP to source `<spare-lan-ip>` (verified apply/remove with a dummy IP; `.82` retains src `.200`).
 - [x] WP5 GUI (TypeScript): camera switcher, add/edit/delete camera, per-camera live/playback/timeline/recordings, record/stop/snapshot per camera, Sharing tab (grant/revoke/transfer, owner only), permission-based disabling, claim-legacy button for admins. Uses only `/api/cameras/...` routes. 14/14 browser-engine checks passed (incl. form survives 30 s refresh).
   - Recording-settings now has its own endpoint (`POST /api/cameras/{id}/recording-settings`, needs **record**) — resolved the earlier deviation.
 - [x] WP6 Cutover **done**: legacy camera claimed (id 14, stream name kept as `cam1`, `path_prefix=Records/Tapo C500`, files untouched), ownership transferred to the original admin account, legacy settings/record endpoints now return 409, recording resumed via the per-camera recorder and verified growing. `MAX_CONCURRENT_RECORDINGS` is compose-configurable (default 4) and tested at limit=2 → third start correctly 409.
@@ -237,7 +237,7 @@ Note: a rebuild stops the recorder. Fragmented MP4 files cut mid-write remain pl
 
 1. **Never print passwords** (DB app password, camera passwords, user
    passwords): mask as `***`. DB superuser credentials live only in the
-   `postgres_container` env (`POSTGRES_USER`/`POSTGRES_PASSWORD`) — read
+   `<your-postgres-container>` env (`POSTGRES_USER`/`POSTGRES_PASSWORD`) — read
    them programmatically inside scripts, never echo them or put them in
    chat, files in `/tmp`, or test scripts that persist.
 2. **Recording is probably running** (check `GET /api/status` with an
@@ -246,7 +246,7 @@ Note: a rebuild stops the recorder. Fragmented MP4 files cut mid-write remain pl
    `POST /api/record/start` again and verify a growing file. Never
    `docker compose down -v`.
 3. **Camera auth budget:** the real camera bans source IPs after repeated
-   failures (server egress is pinned to `192.168.1.200` by
+   failures (server egress is pinned to `<spare-lan-ip>` by
    `tapo-cam-route.service`). Against the *real* camera: at most ONE
    probe/`Test` per code change, correct credentials only, never loop.
    Do all iteration against the fake camera (WP7).
@@ -267,7 +267,7 @@ Note: a rebuild stops the recorder. Fragmented MP4 files cut mid-write remain pl
 
 ```bash
 cp -a app config/settings.json config/db.env /tmp/opencode/backup-pre-multiuser/
-docker exec postgres_container sh -c 'pg_dump -U $POSTGRES_USER -d taporecorder' > /tmp/opencode/backup-pre-multiuser/taporecorder.sql
+docker exec <your-postgres-container> sh -c 'pg_dump -U $POSTGRES_USER -d taporecorder' > /tmp/opencode/backup-pre-multiuser/taporecorder.sql
 # verify: wc -c backup files > 0. This backup dir is the rollback target (WP8).
 ```
 
@@ -368,9 +368,9 @@ Endpoints per §4 table. Details:
   Keep old global routes as aliases to the *legacy-claimed* camera until
   WP6, or remove them in WP6 only.
 - Ban-route generalization: app writes distinct LAN camera IPs (only
-  `192.168.*` ones) to `config/camera-ips.txt` on camera changes; host
+  LAN ones) to `config/camera-ips.txt` on camera changes; host
   script `/usr/local/lib/tapo-cam-routes.sh` reads it and
-  `ip route replace <ip>/32 dev ens18 src 192.168.1.200` for each;
+  `ip route replace <ip>/32 dev <lan-interface> src <spare-lan-ip>` for each;
   update `tapo-cam-route.service` ExecStart to run the script (keep the
   current single-IP behavior as the script's built-in default when the
   file is absent). Verify with `ip route get <camera-ip>` (no packets
@@ -441,7 +441,7 @@ Endpoints per §4 table. Details:
 docker compose stop taporecorder
 cp -a /tmp/opencode/backup-pre-multiuser/app/. app/      # old code
 cp /tmp/opencode/backup-pre-multiuser/settings.json config/settings.json
-docker exec -i postgres_container sh -c 'psql -U $POSTGRES_USER -d taporecorder' \
+docker exec -i <your-postgres-container> sh -c 'psql -U $POSTGRES_USER -d taporecorder' \
   < /tmp/opencode/backup-pre-multiuser/taporecorder.sql   # may need DROP DATABASE first if schema import conflicts
 docker compose up -d --build taporecorder   # then resume recording via old GUI/API
 ```

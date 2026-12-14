@@ -1,6 +1,6 @@
 # Tapo Recorder — Plan (v1, for approval before building)
 
-Goal: a Docker app (following your existing pattern in `/home/docker/<app>/`)
+Goal: a Docker app (following your existing pattern in `/path/to/<app>/`)
 with a web GUI where you:
 
 1. connect to your Tapo camera (account / IP),
@@ -62,7 +62,7 @@ go2rtc's proprietary `tapo://` mode using your cloud password (MD5/SHA256 hash).
    or **fragmented MP4 (video copy + audio transcoded to AAC or dropped)**.
    Fragmented MP4 also stays playable if power is lost mid-file.
 3. **Camera IP must be stable.** → Recommend a DHCP reservation for the
-   camera on your router (your LAN is `192.168.1.x`, server is `.3`).
+   camera on your router (your LAN is `<lan-subnet>`, server is `.3`).
 4. **Disk fills fast.** Rule of thumb at copy quality: ~0.5–1 GB/hour per
    camera (1080p H.264 ≈ 10–20 GB/day; H.265 less). Auto-retention
    (delete oldest after N days / N GB) is therefore mandatory, not optional.
@@ -90,7 +90,7 @@ Tapo camera ──RTSP (1 connection)──▶ go2rtc (relay + WebRTC for browse
 Layout, matching your other apps:
 
 ```
-/home/docker/tapo-recorder/
+/path/to/tapovault/
 ├── docker-compose.yml        # host networking, like your jellyfin stack
 ├── Dockerfile                # python + ffmpeg
 ├── app/                      # GUI + recorder code
@@ -100,7 +100,7 @@ Layout, matching your other apps:
 ```
 
 Ports (checked free on this host; LAN-only): GUI **8099**
-(`http://192.168.1.3:8099`), go2rtc internal 1984/8554.
+(`http://<server-ip>:8099`), go2rtc internal 1984/8554.
 Runs as `1000:1000` like jellyfin so recorded files are owned by you.
 
 ## 5. GUI screens (Phase 1)
@@ -130,14 +130,14 @@ A GUI running inside Docker **cannot** browse your whole host filesystem;
 it can only see folders you mount into the container in `docker-compose.yml`.
 
 So the flow is: **you choose the host folder once** (in compose, before
-starting — e.g. `/home/docker/tapo-recorder/recordings` or a folder on
-`/mnt/2tb`, which currently has ~413 GB free), and the GUI then lets you
+starting — e.g. `/path/to/tapovault/recordings` or a folder on
+`/mnt/<your-disk>`, which currently has ~413 GB free), and the GUI then lets you
 pick/create subfolders under it (per camera/date automatically).
 
-⚠️ Warning found on this host: `/mnt/kamery/tapo/` already contains a test
-recording from 2026-01-11, but `/mnt/kamery` sits on the **root filesystem
+⚠️ Warning found on this host: `/path/to/old-recordings/` already contains a test
+recording from 2026-01-11, but `/path/to/old-recordings` sits on the **root filesystem
 (only ~17 GB free)** — 24/7 recording there would fill the system disk
-within a day or two. Recommend mounting recordings on `/mnt/2tb` instead;
+within a day or two. Recommend mounting recordings on `/mnt/<your-disk>` instead;
 final choice is yours (open question below).
 
 ## 7. Recorder behaviour
@@ -155,7 +155,7 @@ final choice is yours (open question below).
 
 | Option | Verdict |
 |---|---|
-| **This custom app** (FastAPI + ffmpeg + go2rtc) | ✅ Recommended: exactly your ask (account form + folder + record button), runs on 1 camera with minimal CPU/RAM, fits your `/home/docker` pattern |
+| **This custom app** (FastAPI + ffmpeg + go2rtc) | ✅ Recommended: exactly your ask (account form + folder + record button), runs on 1 camera with minimal CPU/RAM, fits the usual self-hosted Docker layout |
 | Frigate (ready-made NVR + AI detection) | Powerful, but no account/folder GUI (hand-written YAML), heavier, object detection needs tuning/Coral for speed. Choose this instead only if person/car detection + alerts are the real goal |
 | MediaMTX or Agent DVR / Shinobi | Capable, but generic — you still configure files by hand; less aligned with "connect my account, pick folder" |
 | ffmpeg one-liner (no GUI) | You already proved this works (Jan test file); rejected because you asked for a GUI |
@@ -190,7 +190,7 @@ Estimated effort once questions are answered: Phase 1–4 is a small app
 2. Meaning: **A — record the live stream to disk** (not SD/cloud download).
 3. Mode: **manual only** — recording starts/stops from the GUI Record button;
    nothing auto-records on container/host restart.
-4. Folder: **`/mnt/2tb/tapo-recordings`** (host) bind-mounted to `/recordings`
+4. Folder: **`/path/to/recordings`** (host) bind-mounted to `/recordings`
    in the container; GUI folder picker selects subfolders under it.
 5. Count: **1 camera** in v1 (settings model stays single-camera).
 
@@ -202,8 +202,8 @@ Estimated effort once questions are answered: Phase 1–4 is a small app
    recommended) or B (download existing SD/cloud recordings — see §2)?
 3. **Recording mode:** continuous 24/7, manual only (press Record), or
    schedule/motion?
-4. **Target folder:** default `/home/docker/tapo-recorder/recordings`,
-   `/mnt/2tb/...` (≈413 GB free), or the existing `/mnt/kamery/tapo`
+4. **Target folder:** default `/path/to/tapovault/recordings`,
+   `/mnt/<your-disk>/...` (≈413 GB free), or the existing `/path/to/old-recordings`
    (⚠️ root disk, ~17 GB free)?
 5. **One camera or several?** (Design supports several; Phase 1 can start
    with one.)
