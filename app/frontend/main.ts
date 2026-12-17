@@ -473,6 +473,8 @@ function setPreview(): void {
 }
 
 function playRec(item: RecordingItem, offset: number): void {
+  // Playing a recording always opens it on the Live page stage.
+  showPage("live");
   setMode("play");
   const v = $<HTMLVideoElement>("player");
   v.onloadedmetadata = (): void => {
@@ -577,11 +579,16 @@ function renderGrid(): void {
     const card = document.createElement("div");
     card.className = "recCard";
     card.innerHTML =
-      `<img loading="lazy" src="/thumb/${encodeURI(it.path)}" alt="">` +
+      `<div class="thumbWrap"><img loading="lazy" src="/thumb/${encodeURI(it.path)}" alt="">` +
+      `<button type="button" class="playOverlay" data-act="play" aria-label="Play recording at ${esc(timeOf(it.path))}"><span class="playChip">▶ Play</span></button></div>` +
       `<div class="meta"><b>${esc(timeOf(it.path))}</b> · ${fmt(it.size)}</div>` +
       `<div class="acts"><a href="/play/${encodeURI(it.path)}?download=1">⬇ Download</a>` +
       (canManage ? `<button data-act="del">🗑 Delete</button>` : "") + `</div>`;
     card.onclick = (): void => playRec(it, 0);
+    const playBtn = card.querySelector<HTMLButtonElement>('[data-act="play"]');
+    if (playBtn) {
+      playBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); playRec(it, 0); };
+    }
     const dl = card.querySelector("a");
     if (dl) dl.onclick = (e: Event): void => { e.stopPropagation(); };
     const delBtn = card.querySelector<HTMLButtonElement>('[data-act="del"]');

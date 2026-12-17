@@ -111,7 +111,17 @@ pre{background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10
 .recCard{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer}
 .recCard:hover{border-color:#3a4150}
 .recCard img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#000}
-.recCard .meta{position:relative;margin-top:-40px;padding:18px 9px 6px;background:linear-gradient(transparent,#000c);color:#fff;font-size:12.5px;font-weight:600;text-shadow:0 1px 3px #000}
+.recCard .thumbWrap{position:relative}
+.recCard .playOverlay{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s ease;cursor:pointer;padding:0;z-index:2}
+.recCard:hover .playOverlay,.recCard:focus-within .playOverlay{opacity:1}
+.recCard:hover .playOverlay{background:rgba(0,0,0,.6)}
+.recCard:hover img{filter:brightness(1.08)}
+.playChip{display:inline-flex;align-items:center;gap:8px;background:#e8e8ea;color:#111;font-weight:700;font-size:15px;line-height:1;padding:12px 20px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+@media(hover:none){
+  .recCard .playOverlay{opacity:1;background:linear-gradient(transparent 55%,rgba(0,0,0,.45))}
+  .playChip{padding:9px 14px;font-size:13px}
+}
+.recCard .meta{position:relative;margin-top:-40px;padding:18px 9px 6px;background:linear-gradient(transparent,#000c);color:#fff;font-size:12.5px;font-weight:600;text-shadow:0 1px 3px #000;z-index:1}
 .recCard .acts{display:flex;gap:6px;padding:0 9px 9px;flex-wrap:wrap;background:var(--card)}
 .recCard .acts button,.recCard .acts a{font-size:12px;padding:4px 9px;border-radius:6px;background:transparent;color:var(--text);border:1px solid var(--line);text-decoration:none}
 .recCard .acts button:hover,.recCard .acts a:hover{background:var(--card2)}
@@ -264,7 +274,7 @@ body{-webkit-tap-highlight-color:transparent}
         </div>
         <div class="timeline" id="timeline"></div>
         <div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-        <p class="muted small">Click a segment or a card to play it in the Live tab’s stage. Gaps = nothing recorded then.</p>
+        <p class="muted small">Hover a recording and press <b>▶ Play</b> — it opens on the Live stage. Gaps = nothing recorded then.</p>
         <div class="grid" id="recGrid"></div>
       </div>
     </section>
