@@ -23,6 +23,12 @@ interface AuthUser { id: number; username: string; role: string; is_active: bool
 interface MeResp { user: AuthUser | null; registration_open: boolean; }
 interface ShareRow { user_id: number; username: string; permission: string; }
 interface PubUser { id: number; username: string; }
+interface CamProfile {
+  id: string; name: string; builtin: boolean; description: string;
+  rtsp_port: number; stream_path: string; username: string; has_password: boolean;
+  use_relay: boolean; format: string; segment_minutes: number; include_audio: boolean;
+  retention_days: number; retention_max_gb: number;
+}
 interface AuditRow { id: number; action: string; ip: string | null; created_at: string; username: string | null; camera_name: string | null; }
 
 const LEVEL: Record<Perm, number> = { view: 1, record: 2, manage: 3, owner: 4 };
@@ -77,6 +83,7 @@ let startedAt: number | null = null;
 let lastBytes: number | null = null;
 let lastBitT = 0;
 let bitrate: number | null = null;
+let profilesCache: CamProfile[] = [];
 let currentUser: AuthUser | null = null;
 let authMode: "login" | "register" = "login";
 let registrationOpen = false;
@@ -208,6 +215,92 @@ function renderCamCards(): void {
   }
 }
 
+async function loadProfiles(): Promise<void> {
+  try {
+    const r = await api<{ profiles: CamProfile[] }>("/api/camera-profiles");
+    profilesCache = r.profiles;
+  } catch { profilesCache = []; }
+  const sel = $<HTMLSelectElement>("f_profile");
+  const cur = sel.value;
+  sel.innerHTML = "";
+  const manual = document.createElement("option");
+  manual.value = "";
+  manual.textContent = "Manual (custom settings)";
+  sel.appendChild(manual);
+  const mkGroup = (label: string, items: CamProfile[]): void => {
+    if (!items.length) return;
+    const g = document.createElement("optgroup");
+    g.label = label;
+    for (const p of items) {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      g.appendChild(o);
+    }
+    sel.appendChild(g);
+  };
+  mkGroup("Built-in profiles", profilesCache.filter((p) => p.builtin));
+  mkGroup("My profiles", profilesCache.filter((p) => !p.builtin));
+  sel.value = cur || "";
+  updateProfileUi();
+}
+
+function updateProfileUi(): void {
+  const ref = inputVal("f_profile");
+  const prof = profilesCache.find((p) => p.id === ref);
+  $("profileHelp").textContent = prof ? prof.description : "Pick a profile to pre-fill sensible defaults — you only need the camera IP and its Camera Account password.";
+  $<HTMLButtonElement>("delProfileBtn").classList.toggle("hidden", !(prof && !prof.builtin));
+  const pw = $<HTMLInputElement>("f_pass");
+  if (prof?.has_password && !pw.value) {
+    pw.placeholder = "saved in this profile — leave blank to use it";
+  } else if (!selected?.password_set && !editing) {
+    pw.placeholder = "not set";
+  }
+}
+
+function applyProfile(ref: string): void {
+  const prof = profilesCache.find((p) => p.id === ref);
+  updateProfileUi();
+  if (!prof) return;
+  $<HTMLInputElement>("f_port").value = String(prof.rtsp_port);
+  $<HTMLSelectElement>("f_stream").value = prof.stream_path;
+  if (prof.username) $<HTMLInputElement>("f_user").value = prof.username;
+  $<HTMLInputElement>("f_relay").checked = prof.use_relay;
+  $<HTMLSelectElement>("f_format").value = prof.format;
+  $<HTMLInputElement>("f_seg").value = String(prof.segment_minutes);
+  $<HTMLSelectElement>("f_audio").value = prof.include_audio ? "1" : "0";
+  $<HTMLInputElement>("f_retdays").value = String(prof.retention_days);
+  $<HTMLInputElement>("f_retgb").value = String(prof.retention_max_gb);
+  updateProfileUi();
+}
+
+$<HTMLSelectElement>("f_profile").onchange = (): void => applyProfile(inputVal("f_profile"));
+
+$<HTMLButtonElement>("saveProfileBtn").onclick = async (): Promise<void> => {
+  const name = prompt("Profile name (e.g. \"Hallway C500\"):");
+  if (!name || !name.trim()) return;
+  const body = camBody();
+  try {
+    const r = await api<{ profile: CamProfile }>("/api/camera-profiles", jsonOpts("POST", { ...body, name: name.trim() }));
+    await loadProfiles();
+    $<HTMLSelectElement>("f_profile").value = r.profile.id;
+    updateProfileUi();
+    $("saveResult").innerHTML = '<span class="okmsg">Profile "' + esc(r.profile.name) + '" saved.</span>';
+  } catch (err) {
+    $("saveResult").innerHTML = '<span class="err">' + esc(errMsg(err)) + "</span>";
+  }
+};
+
+$<HTMLButtonElement>("delProfileBtn").onclick = async (): Promise<void> => {
+  const ref = inputVal("f_profile");
+  if (!ref.startsWith("custom:")) return;
+  if (!confirm("Delete this profile?")) return;
+  try {
+    await api("/api/camera-profiles/" + ref.slice("custom:".length), { method: "DELETE" });
+    await loadProfiles();
+  } catch (err) { alert(errMsg(err)); }
+};
+
 function fillForm(c: Cam | null): void {
   $<HTMLInputElement>("f_name").value = c?.name ?? "";
   $<HTMLInputElement>("f_ip").value = c?.ip ?? "";
@@ -225,6 +318,8 @@ function fillForm(c: Cam | null): void {
   $("testResult").textContent = "";
   $("saveResult").textContent = "";
   $("camEditorTitle").textContent = c ? "Camera settings" : "Add camera";
+  $<HTMLSelectElement>("f_profile").value = "";
+  updateProfileUi();
 }
 
 function selectCamera(c: Cam | null): void {
@@ -256,6 +351,11 @@ function enterCreateMode(): void {
   editing = true;
   selected = null;
   fillForm(null);
+  const c500 = profilesCache.find((p) => p.id === "builtin:tapoc500");
+  if (c500) {
+    $<HTMLSelectElement>("f_profile").value = c500.id;
+    applyProfile(c500.id);
+  }
   $("camModeHint").textContent = "New camera — fill in the details and press “Save camera”.";
   showPage("cameras");
   applyPerms();
@@ -275,6 +375,7 @@ function camBody(): Record<string, unknown> {
     include_audio: inputVal("f_audio") === "1",
     retention_days: +inputVal("f_retdays") || 0,
     retention_max_gb: +inputVal("f_retgb") || 0,
+    profile_id: inputVal("f_profile"),
   };
 }
 
@@ -290,9 +391,10 @@ function applyPerms(): void {
   const canManage = can(perm, "manage");
   $<HTMLButtonElement>("startBtn").disabled = !hasCam || !canRecord || !selected?.ip;
   $<HTMLButtonElement>("snapBtn").disabled = !hasCam;
-  for (const id of ["f_name", "f_ip", "f_port", "f_stream", "f_user", "f_pass", "f_relay"]) {
-    $<HTMLInputElement>(id).disabled = !(editing || canManage);
+  for (const id of ["f_name", "f_ip", "f_port", "f_stream", "f_user", "f_pass", "f_relay", "f_profile"]) {
+    $<HTMLInputElement | HTMLSelectElement>(id).disabled = !(editing || canManage);
   }
+  $<HTMLButtonElement>("saveProfileBtn").disabled = !(editing || canManage);
   $<HTMLButtonElement>("saveCamBtn").disabled = !(editing || canManage);
   $<HTMLButtonElement>("testBtn").disabled = !hasCam || !canManage;
   $<HTMLButtonElement>("delCamBtn").classList.toggle("hidden", !hasCam || perm !== "owner");
@@ -934,6 +1036,7 @@ async function bootApp(): Promise<void> {
   booted = true;
   setMode("live");
   showPage(pageFromHash(), false);
+  await loadProfiles();
   await loadCameras();
   void pollGlobalDisk();
   window.setInterval(() => { void pollCamera(); void pollGlobalDisk(); }, 2000);

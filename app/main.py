@@ -1187,6 +1187,22 @@ CAMERA_SCHEMA = [
         granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (camera_id, user_id))""",
+    """CREATE TABLE IF NOT EXISTS camera_profiles (
+        id SERIAL PRIMARY KEY,
+        owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        rtsp_port INTEGER NOT NULL DEFAULT 554,
+        stream_path TEXT NOT NULL DEFAULT '/stream1',
+        username TEXT NOT NULL DEFAULT '',
+        password_enc TEXT NOT NULL DEFAULT '',
+        use_relay BOOLEAN NOT NULL DEFAULT TRUE,
+        format TEXT NOT NULL DEFAULT 'mp4',
+        segment_minutes INTEGER NOT NULL DEFAULT 10,
+        include_audio BOOLEAN NOT NULL DEFAULT TRUE,
+        retention_days INTEGER NOT NULL DEFAULT 0,
+        retention_max_gb NUMERIC NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (owner_id, name))""",
     """CREATE TABLE IF NOT EXISTS audit_log (
         id SERIAL PRIMARY KEY,
         user_id INTEGER,
@@ -1409,6 +1425,7 @@ class CameraIn(BaseModel):
     retention_days: int = 0
     retention_max_gb: float = 0
     owner_id: int | None = None
+    profile_id: str = ""
 
 
 class ShareIn(BaseModel):
@@ -1450,6 +1467,159 @@ def user_row(uid: int) -> dict | None:
         return cur.fetchone()
 
 
+# ---------------------------------------------------------------- camera profiles
+# Built-in one-click presets + per-user custom profiles. Applying a profile
+# fills the camera form with sane defaults so a first-time user only needs
+# the camera IP + its Camera Account credentials. Custom profiles may also
+# store the camera-account password (Fernet-encrypted, like cameras); it is
+# applied server-side at camera creation when the form password is blank.
+_PROFILE_HELP = ("Tapo app → camera → ⚙️ Advanced Settings → Camera Account: "
+                 "create a username + password (not your TP-Link cloud login), "
+                 "then enter the camera IP here, Test, and Save. Tip: set a "
+                 "DHCP reservation for the camera in your router.")
+
+BUILTIN_PROFILES = [
+    {"id": "builtin:tapoc500", "name": "Tapo C500 — 1080p PTZ (outdoor)",
+     "description": "Pan/tilt outdoor camera. " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:tapoc210", "name": "Tapo C200 / C210 — 1080p PTZ (indoor)",
+     "description": "Pan/tilt indoor camera. " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:tapoc120", "name": "Tapo C120 / C320 — 2K/4MP (outdoor)",
+     "description": "Higher-resolution outdoor camera (stream1). " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:tapoc100", "name": "Tapo C100 / C110 — 1080p (indoor)",
+     "description": "Fixed indoor camera. " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:tapoc410", "name": "Tapo C410 / C420 — battery/solar",
+     "description": "Battery models only serve RTSP when hardwired/always-on; "
+                    "on battery they usually will not connect. " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:generic-tapo", "name": "Generic Tapo (RTSP)",
+     "description": "Any Tapo camera with RTSP enabled via a Camera Account. " + _PROFILE_HELP,
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+    {"id": "builtin:generic-rtsp", "name": "Generic RTSP camera",
+     "description": "Non-Tapo RTSP camera: adjust port/path to your model. "
+                    "Use the stream URL from the camera manual (e.g. /stream1, /live/ch00_0).",
+     "rtsp_port": 554, "stream_path": "/stream1", "username": "", "use_relay": True,
+     "format": "mp4", "segment_minutes": 10, "include_audio": True,
+     "retention_days": 0, "retention_max_gb": 0},
+]
+
+
+def pub_profile(row: dict) -> dict:
+    return {
+        "id": f"custom:{row['id']}", "name": row["name"], "builtin": False,
+        "description": "Your saved profile.",
+        "rtsp_port": row["rtsp_port"], "stream_path": row["stream_path"],
+        "username": row["username"], "has_password": bool(row["password_enc"]),
+        "use_relay": bool(row["use_relay"]), "format": row["format"],
+        "segment_minutes": row["segment_minutes"], "include_audio": bool(row["include_audio"]),
+        "retention_days": row["retention_days"], "retention_max_gb": float(row["retention_max_gb"]),
+    }
+
+
+def fetch_profile(pid: int) -> dict | None:
+    with db_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM camera_profiles WHERE id = %s", (pid,))
+        return cur.fetchone()
+
+
+def resolve_profile(ref: str, user: dict) -> tuple[dict | None, str | None]:
+    """(profile row/dict, decrypted password or None) for 'builtin:<slug>' or
+    'custom:<id>'. Custom profiles are private to their owner (admins may
+    use any); unknown/inaccessible refs return (None, None)."""
+    if not ref:
+        return None, None
+    if ref.startswith("builtin:"):
+        for b in BUILTIN_PROFILES:
+            if b["id"] == ref:
+                return b, None
+        return None, None
+    if ref.startswith("custom:") and ref[7:].isdigit():
+        row = fetch_profile(int(ref[7:]))
+        if row and (row["owner_id"] == user["id"] or user["role"] == "admin"):
+            return row, (dec_secret(row["password_enc"]) or None)
+    return None, None
+
+
+class ProfileIn(BaseModel):
+    name: str
+    rtsp_port: int = 554
+    stream_path: str = "/stream1"
+    username: str = ""
+    password: str = ""
+    use_relay: bool = True
+    format: str = "mp4"
+    segment_minutes: int = 10
+    include_audio: bool = True
+    retention_days: int = 0
+    retention_max_gb: float = 0
+
+
+@app.get("/api/camera-profiles")
+def profiles_list(user: dict = Depends(get_current_user)):
+    out = [{**b, "builtin": True, "has_password": False} for b in BUILTIN_PROFILES]
+    with db_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
+        if user["role"] == "admin":
+            cur.execute("SELECT * FROM camera_profiles ORDER BY owner_id, name")
+        else:
+            cur.execute("SELECT * FROM camera_profiles WHERE owner_id = %s ORDER BY name", (user["id"],))
+        out += [pub_profile(r) for r in cur.fetchall()]
+    return {"profiles": out}
+
+
+@app.post("/api/camera-profiles")
+def profiles_create(inp: ProfileIn, request: Request, user: dict = Depends(get_current_user)):
+    name = (inp.name or "").strip()
+    if not name or len(name) > 64:
+        raise HTTPException(400, "Profile name is required (max 64 characters).")
+    if not 1 <= inp.rtsp_port <= 65535:
+        raise HTTPException(400, "RTSP port must be 1-65535.")
+    if inp.format not in ("mp4", "mkv"):
+        raise HTTPException(400, "Format must be mp4 or mkv.")
+    if not 1 <= inp.segment_minutes <= 1440:
+        raise HTTPException(400, "Segment length must be 1-1440 minutes.")
+    path = inp.stream_path if inp.stream_path.startswith("/") else "/" + inp.stream_path
+    try:
+        with db_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""INSERT INTO camera_profiles(owner_id, name, rtsp_port, stream_path, username,
+                              password_enc, use_relay, format, segment_minutes, include_audio,
+                              retention_days, retention_max_gb)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                        (user["id"], name, inp.rtsp_port, path, inp.username or "",
+                         enc_secret(inp.password), inp.use_relay, inp.format, inp.segment_minutes,
+                         inp.include_audio, max(0, inp.retention_days),
+                         max(0.0, float(inp.retention_max_gb))))
+            row = cur.fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(409, "You already have a profile with this name.")
+    audit(user, None, f"profile_create:{name}", request)
+    return {"profile": pub_profile(row)}
+
+
+@app.delete("/api/camera-profiles/{pid}")
+def profiles_delete(pid: int, user: dict = Depends(get_current_user)):
+    row = fetch_profile(pid)
+    if not row or (row["owner_id"] != user["id"] and user["role"] != "admin"):
+        raise HTTPException(404, "Profile not found")
+    with db_conn() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM camera_profiles WHERE id = %s", (pid,))
+    return {"deleted": pid}
+
+
 @app.get("/api/users/public")
 def users_public(user: dict = Depends(get_current_user)):
     with db_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -1465,6 +1635,11 @@ def cameras_list(user: dict = Depends(get_current_user)):
 @app.post("/api/cameras")
 def cameras_create(inp: CameraIn, request: Request, user: dict = Depends(get_current_user)):
     f = validate_camera(inp)
+    profile_pw = None
+    if inp.profile_id:
+        prof, profile_pw = resolve_profile(inp.profile_id, user)
+        if prof and not f["username"]:
+            f["username"] = prof.get("username") or ""
     owner = user
     if inp.owner_id is not None and inp.owner_id != user["id"]:
         if user["role"] != "admin":
@@ -1494,7 +1669,7 @@ def cameras_create(inp: CameraIn, request: Request, user: dict = Depends(get_cur
                               retention_days, retention_max_gb, path_prefix)
                            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                         (owner["id"], f["name"], f["ip"], f["rtsp_port"], f["stream_path"], f["username"],
-                         enc_secret(inp.password), f["use_relay"], f["format"], f["segment_minutes"],
+                         enc_secret(inp.password or profile_pw or ""), f["use_relay"], f["format"], f["segment_minutes"],
                          f["include_audio"], f["retention_days"], f["retention_max_gb"], prefix))
             new_id = cur.fetchone()["id"]
     except psycopg.errors.UniqueViolation:

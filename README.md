@@ -166,3 +166,17 @@ the backend, and builds the Docker image on every push/PR.
 
 MIT — see [`LICENSE`](LICENSE). Third-party components (notably go2rtc,
 also MIT) are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+### Camera profiles
+
+Adding a camera starts from a **profile** instead of a blank form:
+
+- **Built-in profiles** for common Tapo models (C500, C200/C210, C100/C110,
+  C120/C320, C410/C420, generic Tapo/RTSP) pre-fill port, stream path,
+  relay, format and retention defaults, with short setup notes per model.
+  You only supply the camera IP and its Camera Account credentials.
+- **Custom profiles** (per user, in PostgreSQL) save your current form
+  settings — optionally including the camera password (encrypted) — so
+  the next same-model camera is a two-field job. Delete them from the
+  same picker. Built-ins are listed by `GET /api/camera-profiles` and
+  custom ones managed by `POST/DELETE /api/camera-profiles`.

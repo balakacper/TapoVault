@@ -302,6 +302,13 @@ body{-webkit-tap-highlight-color:transparent}
       <div class="card">
         <h2 id="camEditorTitle">Camera settings</h2>
         <p class="muted small" id="camModeHint">Select a camera, or add one with “+ Add camera”.</p>
+        <label>Camera profile</label>
+        <select id="f_profile"></select>
+        <p class="muted small" id="profileHelp"></p>
+        <div class="flex" style="margin-top:6px">
+          <button type="button" id="saveProfileBtn" class="small">💾 Save current settings as profile</button>
+          <button type="button" id="delProfileBtn" class="small danger hidden">Delete profile</button>
+        </div>
         <form id="settingsForm" autocomplete="off">
           <label>Camera name</label><input id="f_name" maxlength="64">
           <div class="row"><div><label>Camera IP (LAN)</label><input id="f_ip" placeholder="192.168.1.82"></div>
