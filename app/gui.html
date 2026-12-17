@@ -4,8 +4,8 @@
 <title>TapoVault</title>
 <style>
 :root{
-  --bg:#0c0d0f; --bg-alt:#141619; --card:#15171b; --card2:#1d2026; --line:#272b33;
-  --text:#e8e8ea; --muted:#a8a8b3; --selected:#4a6f92; --selected-hi:#5f84a8;
+  --bg:#0a0a0a; --bg-alt:#0a0a0a; --card:#171717; --card2:#212121; --line:#262626;
+  --text:#e5e7eb; --muted:#a1a1aa; --selected:#accbfa; --selected-hi:#4250af; --thumb-min:210px;
   --danger:#e5484d; --amber:#e8a13a;
 }
 *{box-sizing:border-box}
@@ -16,7 +16,11 @@ body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;backg
 ::-webkit-scrollbar-thumb{background:#2c3038;border-radius:99px;border:2px solid var(--bg)}
 ::-webkit-scrollbar-track{background:transparent}
 /* ---- top bar ---- */
-header{position:sticky;top:0;z-index:40;display:flex;gap:12px;align-items:center;flex-wrap:wrap;height:52px;padding:6px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:40;display:flex;gap:12px;align-items:center;flex-wrap:wrap;min-height:64px;padding:8px 16px;background:#0a0a0af2;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.searchWrap{display:flex;align-items:center;gap:8px;flex:0 1 520px;min-width:150px;margin-inline:10px;background:#212121;border:1px solid #2b2b2b;border-radius:999px;padding:0 14px;height:40px;color:var(--muted)}
+.searchWrap:focus-within{border-color:var(--selected);box-shadow:0 0 0 2px #accbfa33}
+#mediaSearch{border:0!important;background:transparent!important;padding:0;height:40px;box-shadow:none!important}
+#mediaSearch:focus{box-shadow:none!important}
 header h1{display:none}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;color:var(--muted)}
 button.pill{background:transparent;border:1px solid transparent;cursor:pointer}
@@ -28,14 +32,20 @@ button.pill:hover{background:var(--card2);color:var(--text)}
 #recPill{color:#ff9d9d;font-weight:700}
 select#camSwitch{width:auto;min-width:190px;padding:6px 10px;font-size:14px}
 #clock{font-variant-numeric:tabular-nums}
+header{flex-wrap:nowrap}
+#currentUser{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#newCamBtn,#camStatusPill,#logoutBtn{white-space:nowrap}
+@media(min-width:981px){header{height:64px}}
+#hdrStatus{white-space:nowrap}
 /* ---- layout + Frigate-style icon rail ---- */
-.layout{display:grid;grid-template-columns:56px minmax(0,1fr);gap:0;max-width:none;margin:0;padding:0;align-items:start}
-nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 0;background:var(--bg-alt);border-right:1px solid var(--line)}
-.logoMark{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--selected);border:1px solid var(--line);border-radius:8px;margin-bottom:20px;padding:0;cursor:pointer;flex:none}
+.layout{display:grid;grid-template-columns:72px minmax(0,1fr);gap:0;max-width:none;margin:0;padding:0;align-items:start}
+nav#sideNav{position:sticky;top:64px;height:calc(100vh - 64px);display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 0;background:var(--bg-alt);border-right:1px solid var(--line)}
+.logoMark{width:36px;height:36px;display:flex;align-items:center;justify-content:center;color:#fff;background:var(--selected-hi);border:1px solid #2b2b2b;border-radius:10px;margin-bottom:20px;padding:0;cursor:pointer;flex:none}
 .sideBtn{position:relative;width:36px;height:36px;margin:0 10px 8px;padding:6px;display:flex;align-items:center;justify-content:center;border-radius:8px;border:0;background:var(--card2);color:#b9bcc4;cursor:pointer;flex:none}
 .sideBtn svg{width:20px;height:20px}
 .sideBtn:hover{background:#262a31;color:#fff}
-.sideBtn.active{background:var(--selected);color:#fff;font-weight:700}
+.sideBtn.active{background:#212121;color:var(--selected);font-weight:700}
+.sideBtn.active svg{color:var(--selected)}
 .sideBtn.hidden{display:none}
 .sideBtn::after{content:attr(data-label);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%) translateX(-4px);background:#272b33;border:1px solid var(--line);color:var(--text);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:60}
 .sideBtn:hover::after{opacity:1;transform:translateY(-50%) translateX(0)}
@@ -50,8 +60,8 @@ nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex
   header{padding:calc(6px + env(safe-area-inset-top)) 12px 6px}
   select#camSwitch{flex:1 1 140px;min-width:0}
   #hdrStatus,#hdrDisk{display:none}
-  header{flex-wrap:nowrap}
-  #newCamBtn,#claimCamBtn,#camStatusPill{display:none}
+  header{flex-wrap:wrap}
+  #newCamBtn,#claimCamBtn,#camStatusPill,#recPill{display:none}
   #currentUser{max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #logoutBtn{padding:5px 10px}
   nav#sideNav{position:fixed;top:auto;bottom:0;left:0;right:0;height:calc(62px + env(safe-area-inset-bottom));padding:5px 4px env(safe-area-inset-bottom);flex-direction:row;justify-content:space-around;border-right:0;border-top:1px solid var(--line);background:#141619f2;backdrop-filter:blur(8px);z-index:40;overflow-x:auto}
@@ -68,9 +78,13 @@ nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex
   .stageMedia{aspect-ratio:auto;max-height:62dvh}
   .transport .big{flex:1 1 140px}
 }
+.selectCheck{width:26px;height:26px;min-height:26px;aspect-ratio:1}
+@media(max-width:1400px){#hdrStatus{display:none}}
+@media(max-width:1250px){#camStatusPill{display:none}.searchWrap{flex-basis:300px}}
 @media(max-width:420px){
   #clock{display:none}
   #currentUser{max-width:84px}
+  .searchWrap{order:9;flex:1 1 100%;margin-inline:0}
 }
 /* ---- pages & cards ---- */
 .page{display:none}.page.active{display:block}
@@ -79,7 +93,7 @@ nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex
 .muted{color:var(--muted);font-size:13px}.small{font-size:12px}
 .modeTabs{display:flex;gap:6px;margin-left:auto}
 .modeBtn{padding:5px 12px;font-size:13px;border-radius:8px}
-.modeBtn.active{background:var(--selected);border-color:var(--selected);color:#fff;font-weight:600}
+.modeBtn.active{background:#212121;border-color:#333;color:var(--selected);font-weight:600}
 .stage{position:relative;background:#000;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .stageMedia{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
 .hud{position:absolute;font-size:13px;text-shadow:0 1px 4px #000d;pointer-events:none;color:#fff}
@@ -92,7 +106,7 @@ nav#sideNav{position:sticky;top:52px;height:calc(100vh - 52px);display:flex;flex
 button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13.5px}
 button:hover{background:var(--card2)}
 button:disabled{opacity:.4;cursor:default}
-button.primary{background:#e8e8ea;border-color:#e8e8ea;color:#111;font-weight:600}
+button.primary{background:#e5e7eb;border-color:#e5e7eb;color:#111;font-weight:600}
 button.primary:hover{background:#fff}
 button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 button.danger:hover{background:#f2555a}
@@ -116,6 +130,45 @@ pre{background:#0a0b0d;border:1px solid var(--line);border-radius:8px;padding:10
 .recCard:hover .playOverlay,.recCard:focus-within .playOverlay{opacity:1}
 .recCard:hover .playOverlay{background:rgba(0,0,0,.6)}
 .recCard:hover img{filter:brightness(1.08)}
+#page-playback .card,#page-snapshots .card{background:transparent;border:0;padding:2px 0 0}
+#page-playback .grid,#page-snapshots .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--thumb-min),1fr));gap:3px;max-height:none;overflow:visible;padding-right:0}
+#page-playback .recCard,#page-snapshots .recCard{background:#171717;border:0;border-radius:6px}
+#page-playback .dateHead,#page-snapshots .dateHead{position:sticky;top:64px;z-index:6;background:#0a0a0ae8;backdrop-filter:blur(8px);padding:12px 2px 10px;font-size:15px;color:var(--text)}
+.selectCheck{position:absolute;top:8px;left:8px;width:26px;height:26px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;background:#0009;border:1.5px solid #fff9;color:transparent;font-size:14px;font-weight:800;opacity:0;transition:opacity .12s;z-index:3}
+.recCard:hover .selectCheck,.recCard:focus-within .selectCheck{opacity:1}
+.recCard.is-selected .selectCheck{opacity:1;background:var(--selected);border-color:var(--selected);color:#111}
+.recCard.is-selected{outline:2px solid var(--selected);outline-offset:-2px}
+.tileMeta{position:absolute;left:0;right:0;bottom:0;padding:20px 9px 8px;background:linear-gradient(transparent,#000d);color:#fff;font-size:12.5px;font-weight:600;text-shadow:0 1px 3px #000;pointer-events:none;z-index:1}
+.durationBadge{position:absolute;right:8px;bottom:8px;background:#000b;border-radius:6px;padding:2px 7px;color:#fff;font-size:11.5px;font-weight:600;z-index:2}
+.zoomCtl{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+#zoomRange{width:130px;accent-color:var(--selected);padding:0}
+#selectionBar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:45;display:flex;gap:8px;align-items:center;background:#212121f5;border:1px solid #3a3a3a;border-radius:999px;padding:8px 8px 8px 18px;box-shadow:0 12px 32px #000a}
+#selectionBar .count{font-size:13px;font-weight:600;margin-right:4px}
+@media(max-width:980px){#selectionBar{bottom:calc(84px + env(safe-area-inset-bottom));max-width:calc(100vw - 16px)}}
+#assetViewer{position:fixed;inset:0;z-index:80;background:#000;color:#fff;display:flex;flex-direction:column}
+#assetViewer.hidden{display:none!important}
+.viewerTop{display:flex;align-items:center;gap:8px;padding:10px 14px}
+.viewerTitleWrap{min-width:0}
+#viewerTitle{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconBtn{width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#ffffff14;border:1px solid #ffffff1f;color:#fff;text-decoration:none;font-size:17px;flex:none}
+.iconBtn:hover{background:#ffffff26}
+.viewerBody{flex:1;display:flex;min-height:0}
+.viewerMedia{flex:1;display:flex;align-items:center;justify-content:center;min-width:0;position:relative;padding:8px 56px}
+.viewerMedia video{width:100%;height:100%;object-fit:contain}
+.viewerMedia img{width:100%;height:100%;object-fit:contain}
+.viewerNav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;background:#ffffff14;border:1px solid #ffffff26;color:#fff;font-size:26px;line-height:1;z-index:3}
+.viewerNav:hover{background:#ffffff2a}
+#viewerPrev{left:12px}#viewerNext{right:12px}
+.viewerDetails{width:320px;flex:none;overflow:auto;background:#111;border-left:1px solid #262626;padding:16px}
+.viewerDetails dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:12px 0;font-size:13px}
+.viewerDetails dt{color:var(--muted)}
+.viewerDetails dd{margin:0;word-break:break-all}
+@media(max-width:980px){.viewerBody{flex-direction:column}.viewerDetails{width:auto;border-left:0;border-top:1px solid #262626;max-height:36%}.viewerMedia{padding:8px 52px}}
+#page-live .card{background:#000;border-color:#262626;padding:0;overflow:hidden}
+#page-live .card>.flex{padding:14px 16px 0}
+#page-live .transport{padding:0 16px 14px}
+#page-live #recInfo,#page-live #playerName{padding:0 16px}
+#page-live #recLog{margin:0 16px 16px}
 .playChip{display:inline-flex;align-items:center;gap:8px;background:#e8e8ea;color:#111;font-weight:700;font-size:15px;line-height:1;padding:12px 20px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 @media(hover:none){
   .recCard .playOverlay{opacity:1;background:linear-gradient(transparent 55%,rgba(0,0,0,.45))}
@@ -188,6 +241,10 @@ body{-webkit-tap-highlight-color:transparent}
   <button id="claimCamBtn" class="hidden claimCamBtn" title="Admin: adopt the camera from the old single-camera setup">Claim legacy camera</button>
   <span class="pill" id="camStatusPill"><span class="dot" id="srcDot"></span><span id="hdrCam">—</span></span>
   <span class="pill hidden" id="recPill"><span class="dot on"></span>REC</span>
+  <label class="searchWrap" title="Search recordings and snapshots by time or filename">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="mediaSearch" type="search" placeholder="Search recordings…" aria-label="Search media">
+  </label>
   <span style="flex:1"></span>
   <span class="muted small" id="hdrStatus">loading…</span>
   <span class="pill" id="clock">--:--:--</span>
@@ -270,11 +327,12 @@ body{-webkit-tap-highlight-color:transparent}
           <span style="flex:1"></span>
           <label style="margin:0" for="datePick">Day</label>
           <input type="date" id="datePick" style="width:auto">
+          <label class="zoomCtl" title="Thumbnail size">− <input type="range" id="zoomRange" min="120" max="380" step="10" value="210" aria-label="Thumbnail size"> +</label>
           <button id="refreshRecs">↻ Refresh</button>
         </div>
         <div class="timeline" id="timeline"></div>
         <div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-        <p class="muted small">Hover a recording and press <b>▶ Play</b> — it opens on the Live stage. Gaps = nothing recorded then.</p>
+        <p class="muted small">Hover a recording and press <b>▶ Play</b> — it opens in the fullscreen viewer. Gaps = nothing recorded then.</p>
         <div class="grid" id="recGrid"></div>
       </div>
     </section>
@@ -416,5 +474,34 @@ body{-webkit-tap-highlight-color:transparent}
   </div>
 </div>
 </main>
+<div id="selectionBar" class="hidden">
+  <span class="count" id="selectionCount">0 selected</span>
+  <button id="selDownload">⬇ Download</button>
+  <button id="selDelete" class="danger">Delete</button>
+  <button id="selClear">Clear</button>
+</div>
+<div id="assetViewer" class="hidden" role="dialog" aria-modal="true" aria-label="Media viewer">
+  <div class="viewerTop">
+    <button id="viewerClose" class="iconBtn" aria-label="Back">←</button>
+    <div class="viewerTitleWrap"><div id="viewerTitle">—</div><div id="viewerSub" class="muted small"></div></div>
+    <span style="flex:1"></span>
+    <a id="viewerDownload" class="iconBtn" href="#" download aria-label="Download">⬇</a>
+    <button id="viewerDelete" class="iconBtn" aria-label="Delete">🗑</button>
+  </div>
+  <div class="viewerBody">
+    <div class="viewerMedia">
+      <video id="viewerPlayer" controls playsinline></video>
+      <img id="viewerImg" class="hidden" alt="Snapshot">
+      <button id="viewerPrev" class="viewerNav" aria-label="Previous">‹</button>
+      <button id="viewerNext" class="viewerNav" aria-label="Next">›</button>
+    </div>
+    <aside class="viewerDetails">
+      <h3 style="margin:0;font-size:14px">Details</h3>
+      <dl id="viewerDetailsList"></dl>
+      <p id="viewerPath" class="muted small"></p>
+      <p class="muted small">Esc to close · ← → to browse</p>
+    </aside>
+  </div>
+</div>
 <script src="/gui.js" defer></script>
 </body></html>

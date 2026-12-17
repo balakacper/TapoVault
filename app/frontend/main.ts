@@ -88,6 +88,12 @@ let currentUser: AuthUser | null = null;
 let authMode: "login" | "register" = "login";
 let registrationOpen = false;
 let booted = false;
+let mediaQuery = "";
+const selectedPaths = new Set<string>();
+let viewerKind: "video" | "image" = "video";
+let viewerList: Array<RecordingItem | SnapItem> = [];
+let viewerIndex = -1;
+let viewerOffset = 0;
 
 const dateOf = (p: string): string => { const m = p.match(/(\d{4}-\d{2}-\d{2})/); return m ? (m[1] as string) : ""; };
 const timeOf = (p: string): string => {
@@ -98,6 +104,10 @@ const minsOf = (p: string): number | null => {
   const m = p.match(/_(\d{2})-(\d{2})-(\d{2})/);
   return m ? (+(m[1] as string)) * 60 + (+(m[2] as string)) : null;
 };
+const matchesQuery = (it: RecordingItem | SnapItem): boolean =>
+  !mediaQuery || `${it.path} ${timeOf(it.path)} ${fmt(it.size)}`.toLowerCase().includes(mediaQuery);
+const filteredRecordings = (): RecordingItem[] => recordingsCache.filter(matchesQuery);
+const filteredSnapshots = (): SnapItem[] => snapshotsCache.filter(matchesQuery);
 
 // ---- routing ----------------------------------------------------------------
 function pageFromHash(): Page {
@@ -114,6 +124,7 @@ function showPage(name: string, push = true): void {
   if (page === "users" && currentUser?.role !== "admin") page = "settings";
   if (page === "sharing" && selected?.my_permission !== "owner") page = "live";
   currentPage = page;
+  updateSelectionBar();
   document.querySelectorAll<HTMLElement>(".page").forEach((p) =>
     p.classList.toggle("active", p.id === "page-" + page));
   document.querySelectorAll<HTMLButtonElement>(".sideBtn").forEach((b) =>
@@ -323,6 +334,8 @@ function fillForm(c: Cam | null): void {
 }
 
 function selectCamera(c: Cam | null): void {
+  selectedPaths.clear();
+  closeViewer();
   selected = c;
   editing = false;
   if (c) localStorage.setItem("tr_camera_id", String(c.id));
@@ -574,19 +587,161 @@ function setPreview(): void {
   $<HTMLAnchorElement>("previewFull").href = location.origin + `/preview-full?cam=${selected.id}`;
 }
 
-function playRec(item: RecordingItem, offset: number): void {
-  // Playing a recording always opens it on the Live page stage.
-  showPage("live");
-  setMode("play");
-  const v = $<HTMLVideoElement>("player");
-  v.onloadedmetadata = (): void => {
-    if (offset > 0) { try { v.currentTime = offset; } catch { /* not ready */ } }
-  };
-  v.src = "/play/" + encodeURI(item.path);
-  v.load();
-  $("playerName").textContent = item.path + " · " + fmt(item.size);
-  void v.play().catch(() => undefined);
+function openViewer(kind: "video" | "image", index: number, offset = 0): void {
+  viewerKind = kind;
+  viewerList = kind === "image" ? [...filteredSnapshots()] : [...filteredRecordings()];
+  viewerIndex = index;
+  viewerOffset = offset;
+  if (!viewerList[viewerIndex]) return;
+  $("assetViewer").classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  updateViewer();
 }
+
+function closeViewer(): void {
+  const v = $<HTMLVideoElement>("viewerPlayer");
+  v.pause();
+  v.removeAttribute("src");
+  v.load();
+  viewerIndex = -1;
+  $("assetViewer").classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function updateViewer(): void {
+  const item = viewerList[viewerIndex];
+  if (!item) { closeViewer(); return; }
+  const isVideo = viewerKind === "video";
+  const player = $<HTMLVideoElement>("viewerPlayer");
+  const img = $<HTMLImageElement>("viewerImg");
+  player.classList.toggle("hidden", !isVideo);
+  img.classList.toggle("hidden", isVideo);
+  if (isVideo) {
+    const url = "/play/" + encodeURI(item.path);
+    if (player.dataset.path !== item.path) {
+      player.dataset.path = item.path;
+      player.onloadedmetadata = (): void => {
+        if (viewerOffset > 0) { try { player.currentTime = viewerOffset; } catch { /* not ready */ } }
+      };
+      player.src = url;
+      player.load();
+    }
+    void player.play().catch(() => undefined);
+  } else {
+    player.pause();
+    img.src = "/play/" + encodeURI(item.path);
+  }
+  const dl = $<HTMLAnchorElement>("viewerDownload");
+  dl.href = "/play/" + encodeURI(item.path) + "?download=1";
+  $<HTMLButtonElement>("viewerDelete").classList.toggle("hidden", !can(selected?.my_permission, "manage"));
+  $<HTMLButtonElement>("viewerPrev").toggleAttribute("disabled", viewerIndex <= 0);
+  $<HTMLButtonElement>("viewerNext").toggleAttribute("disabled", viewerIndex >= viewerList.length - 1);
+  $("viewerTitle").textContent = `${dateOf(item.path)} ${timeOf(item.path)}`;
+  $("viewerSub").textContent = `${selected?.name ?? "Camera"} · ${isVideo ? "Video" : "Snapshot"} · ${viewerIndex + 1} of ${viewerList.length}`;
+  const dlRows: Array<[string, string]> = [
+    ["Type", isVideo ? "Video recording" : "Snapshot (JPEG)"],
+    ["Date", dateOf(item.path)],
+    ["Time", timeOf(item.path)],
+    ["Size", fmt(item.size)],
+    ["Camera", selected?.name ?? "—"],
+    ["Modified", new Date(item.mtime * 1000).toLocaleString()],
+  ];
+  $<HTMLDListElement>("viewerDetailsList").innerHTML =
+    dlRows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("viewerPath").textContent = item.path;
+}
+
+function stepViewer(delta: number): void {
+  const next = viewerIndex + delta;
+  if (next < 0 || next >= viewerList.length) return;
+  viewerIndex = next;
+  viewerOffset = 0;
+  updateViewer();
+}
+
+$<HTMLButtonElement>("viewerClose").onclick = closeViewer;
+$<HTMLButtonElement>("viewerPrev").onclick = (): void => stepViewer(-1);
+$<HTMLButtonElement>("viewerNext").onclick = (): void => stepViewer(1);
+$<HTMLButtonElement>("viewerDelete").onclick = async (): Promise<void> => {
+  const item = viewerList[viewerIndex];
+  if (!item) return;
+  if (!confirm("Delete " + item.path + "?")) return;
+  try {
+    await api("/api/recordings/" + encodeURI(item.path), { method: "DELETE" });
+    selectedPaths.delete(item.path);
+    if (viewerKind === "image") await loadSnapshots(); else await loadRecordings();
+    viewerList = viewerKind === "image" ? [...filteredSnapshots()] : [...filteredRecordings()];
+    if (!viewerList.length) { closeViewer(); return; }
+    viewerIndex = Math.min(viewerIndex, viewerList.length - 1);
+    viewerOffset = 0;
+    updateViewer();
+    updateSelectionBar();
+  } catch (err) { alert(errMsg(err)); }
+};
+window.addEventListener("keydown", (e: KeyboardEvent) => {
+  if ($("assetViewer").classList.contains("hidden")) return;
+  if (e.key === "Escape") closeViewer();
+  else if (e.key === "ArrowLeft") stepViewer(-1);
+  else if (e.key === "ArrowRight") stepViewer(1);
+});
+
+// Selection (Immich-style multi-select with floating action bar)
+function updateSelectionBar(): void {
+  const bar = $("selectionBar");
+  const n = selectedPaths.size;
+  bar.classList.toggle("hidden", !(n > 0 && (currentPage === "playback" || currentPage === "snapshots")));
+  $("selectionCount").textContent = n + " selected";
+  $<HTMLButtonElement>("selDelete").disabled = !can(selected?.my_permission, "manage");
+}
+
+function toggleSelected(path: string, card: HTMLElement): void {
+  if (selectedPaths.has(path)) selectedPaths.delete(path);
+  else selectedPaths.add(path);
+  card.classList.toggle("is-selected", selectedPaths.has(path));
+  const btn = card.querySelector<HTMLButtonElement>('[data-act="select"]');
+  if (btn) btn.textContent = selectedPaths.has(path) ? "✓" : "";
+  updateSelectionBar();
+}
+
+$<HTMLButtonElement>("selClear").onclick = (): void => {
+  selectedPaths.clear();
+  renderGrid();
+  void loadSnapshots();
+  updateSelectionBar();
+};
+$<HTMLButtonElement>("selDownload").onclick = async (): Promise<void> => {
+  for (const path of selectedPaths) {
+    const a = document.createElement("a");
+    a.href = "/play/" + encodeURI(path) + "?download=1";
+    a.download = path.split("/").pop() ?? "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+};
+$<HTMLButtonElement>("selDelete").onclick = async (): Promise<void> => {
+  const paths = [...selectedPaths];
+  if (!paths.length || !confirm(`Delete ${paths.length} item(s)?`)) return;
+  let failed = 0;
+  for (const path of paths) {
+    try {
+      await api("/api/recordings/" + encodeURI(path), { method: "DELETE" });
+      selectedPaths.delete(path);
+    } catch { failed++; }
+  }
+  if (currentPage === "snapshots") await loadSnapshots(); else await loadRecordings();
+  updateSelectionBar();
+  if (failed) alert(failed + " item(s) could not be deleted.");
+};
+
+function playRec(item: RecordingItem, offset: number): void {
+  const list = filteredRecordings();
+  const idx = list.findIndex((x) => x.path === item.path);
+  if (idx >= 0) openViewer("video", idx, offset);
+  else { viewerList = [item]; viewerIndex = 0; viewerKind = "video"; viewerOffset = offset; $("assetViewer").classList.remove("hidden"); document.body.style.overflow = "hidden"; updateViewer(); }
+}
+
 
 $<HTMLButtonElement>("startBtn").onclick = async (): Promise<void> => {
   if (!selected) return;
@@ -636,7 +791,7 @@ function renderTimeline(): void {
   const tl = $<HTMLDivElement>("timeline");
   tl.innerHTML = "";
   const day = inputVal("datePick");
-  const items = recordingsCache.filter((it) => dateOf(it.path) === day);
+  const items = filteredRecordings().filter((it) => dateOf(it.path) === day);
   if (!items.length) {
     tl.innerHTML = '<div class="empty">No recordings on ' + esc(day || "this day") + "</div>";
     return;
@@ -661,15 +816,21 @@ function renderTimeline(): void {
 function renderGrid(): void {
   const g = $<HTMLDivElement>("recGrid");
   g.innerHTML = "";
-  $("recCount").textContent = "(" + recordingsCache.length + ")";
+  const items = filteredRecordings();
+  $("recCount").textContent = mediaQuery
+    ? `(${items.length} of ${recordingsCache.length})`
+    : "(" + recordingsCache.length + ")";
   $<HTMLButtonElement>("modePlay").disabled = !recordingsCache.length;
   if (!recordingsCache.length) {
     g.innerHTML = '<p class="muted small">No recordings for this camera yet.</p>';
     return;
   }
-  const canManage = can(selected?.my_permission, "manage");
+  if (!items.length) {
+    g.innerHTML = '<p class="muted small">No recordings match your search.</p>';
+    return;
+  }
   let lastDate: string | null = null;
-  for (const it of recordingsCache) {
+  for (const it of items) {
     const d = dateOf(it.path);
     if (d && d !== lastDate) {
       lastDate = d;
@@ -679,30 +840,20 @@ function renderGrid(): void {
       g.appendChild(h);
     }
     const card = document.createElement("div");
-    card.className = "recCard";
+    card.className = "recCard" + (selectedPaths.has(it.path) ? " is-selected" : "");
     card.innerHTML =
       `<div class="thumbWrap"><img loading="lazy" src="/thumb/${encodeURI(it.path)}" alt="">` +
-      `<button type="button" class="playOverlay" data-act="play" aria-label="Play recording at ${esc(timeOf(it.path))}"><span class="playChip">▶ Play</span></button></div>` +
-      `<div class="meta"><b>${esc(timeOf(it.path))}</b> · ${fmt(it.size)}</div>` +
-      `<div class="acts"><a href="/play/${encodeURI(it.path)}?download=1">⬇ Download</a>` +
-      (canManage ? `<button data-act="del">🗑 Delete</button>` : "") + `</div>`;
+      `<button type="button" class="selectCheck" data-act="select" aria-label="Select recording">${selectedPaths.has(it.path) ? "✓" : ""}</button>` +
+      `<button type="button" class="playOverlay" data-act="play" aria-label="Play recording at ${esc(timeOf(it.path))}"><span class="playChip">▶ Play</span></button>` +
+      `<span class="tileMeta">${esc(timeOf(it.path))}</span><span class="durationBadge">${esc(fmt(it.size))}</span></div>`;
     card.onclick = (): void => playRec(it, 0);
+    const selBtn = card.querySelector<HTMLButtonElement>('[data-act="select"]');
+    if (selBtn) {
+      selBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); toggleSelected(it.path, card); };
+    }
     const playBtn = card.querySelector<HTMLButtonElement>('[data-act="play"]');
     if (playBtn) {
       playBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); playRec(it, 0); };
-    }
-    const dl = card.querySelector("a");
-    if (dl) dl.onclick = (e: Event): void => { e.stopPropagation(); };
-    const delBtn = card.querySelector<HTMLButtonElement>('[data-act="del"]');
-    if (delBtn) {
-      delBtn.onclick = async (e: MouseEvent): Promise<void> => {
-        e.stopPropagation();
-        if (!confirm("Delete " + it.path + "?")) return;
-        try {
-          await api("/api/recordings/" + encodeURI(it.path), { method: "DELETE" });
-          await loadRecordings();
-        } catch (err) { alert(errMsg(err)); }
-      };
     }
     g.appendChild(card);
   }
@@ -716,6 +867,10 @@ async function loadRecordings(): Promise<void> {
     const latest = dateOf(recordingsCache[0]!.path);
     if (latest) $<HTMLInputElement>("datePick").value = latest;
   }
+  for (const path of [...selectedPaths]) {
+    if (!recordingsCache.some((it) => it.path === path)) selectedPaths.delete(path);
+  }
+  updateSelectionBar();
   renderTimeline();
   renderGrid();
   $("dashRecs").textContent = recordingsCache.length + " files";
@@ -737,34 +892,69 @@ async function loadSnapshots(): Promise<void> {
     g.innerHTML = '<p class="muted small">Could not load snapshots: ' + esc(errMsg(e)) + "</p>";
     return;
   }
-  $("snapCount").textContent = "(" + snapshotsCache.length + ")";
+  const items = filteredSnapshots();
+  $("snapCount").textContent = mediaQuery ? `(${items.length} of ${snapshotsCache.length})` : "(" + snapshotsCache.length + ")";
   g.innerHTML = "";
   if (!snapshotsCache.length) {
     g.innerHTML = '<p class="muted small">No snapshots yet — press “Take snapshot”.</p>';
     return;
   }
-  const canManage = can(selected.my_permission, "manage");
-  for (const it of snapshotsCache) {
+  if (!items.length) {
+    g.innerHTML = '<p class="muted small">No snapshots match your search.</p>';
+    return;
+  }
+  let lastDate: string | null = null;
+  for (const it of items) {
+    const idx = items.indexOf(it);
+    const d = dateOf(it.path);
+    if (d && d !== lastDate) {
+      lastDate = d;
+      const h = document.createElement("div");
+      h.className = "dateHead";
+      h.textContent = d;
+      g.appendChild(h);
+    }
     const card = document.createElement("div");
-    card.className = "recCard";
+    card.className = "recCard" + (selectedPaths.has(it.path) ? " is-selected" : "");
     card.innerHTML =
-      `<img loading="lazy" src="/play/${encodeURI(it.path)}" alt="">` +
-      `<div class="meta"><b>${esc(timeOf(it.path))}</b> · ${fmt(it.size)}</div>` +
-      `<div class="acts"><a href="/play/${encodeURI(it.path)}" target="_blank">View</a>` +
-      `<a href="/play/${encodeURI(it.path)}?download=1">⬇ Download</a>` +
-      (canManage ? `<button data-act="del">🗑 Delete</button>` : "") + `</div>`;
-    const delBtn = card.querySelector<HTMLButtonElement>('[data-act="del"]');
-    if (delBtn) {
-      delBtn.onclick = async (): Promise<void> => {
-        if (!confirm("Delete " + it.path + "?")) return;
-        try { await api("/api/recordings/" + encodeURI(it.path), { method: "DELETE" }); await loadSnapshots(); }
-        catch (err) { alert(errMsg(err)); }
-      };
+      `<div class="thumbWrap"><img loading="lazy" src="/play/${encodeURI(it.path)}" alt="">` +
+      `<button type="button" class="selectCheck" data-act="select" aria-label="Select snapshot">${selectedPaths.has(it.path) ? "✓" : ""}</button>` +
+      `<button type="button" class="playOverlay" data-act="view" aria-label="View snapshot at ${esc(timeOf(it.path))}"><span class="playChip">⤢ View</span></button>` +
+      `<span class="tileMeta">${esc(timeOf(it.path))}</span><span class="durationBadge">${esc(fmt(it.size))}</span></div>`;
+    card.onclick = (): void => openViewer("image", idx);
+    const selBtn = card.querySelector<HTMLButtonElement>('[data-act="select"]');
+    if (selBtn) {
+      selBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); toggleSelected(it.path, card); };
+    }
+    const viewBtn = card.querySelector<HTMLButtonElement>('[data-act="view"]');
+    if (viewBtn) {
+      viewBtn.onclick = (e: MouseEvent): void => { e.stopPropagation(); openViewer("image", idx); };
     }
     g.appendChild(card);
   }
 }
+
 $<HTMLButtonElement>("refreshSnaps").onclick = (): void => { void loadSnapshots(); };
+$<HTMLButtonElement>("refreshRecs").onclick = (): void => { void loadRecordings(); };
+$<HTMLInputElement>("datePick").onchange = renderTimeline;
+
+$<HTMLInputElement>("mediaSearch").addEventListener("input", () => {
+  mediaQuery = $<HTMLInputElement>("mediaSearch").value.trim().toLowerCase();
+  if (currentPage === "snapshots") { void loadSnapshots(); return; }
+  if (currentPage !== "playback") showPage("playback");
+  renderTimeline();
+  renderGrid();
+});
+
+function applyZoom(px: number): void {
+  document.documentElement.style.setProperty("--thumb-min", px + "px");
+  $<HTMLInputElement>("zoomRange").value = String(px);
+}
+$<HTMLInputElement>("zoomRange").addEventListener("input", () => {
+  const px = +inputVal("zoomRange") || 210;
+  applyZoom(px);
+  try { localStorage.setItem("tr_thumb_min", String(px)); } catch { /* private mode */ }
+});
 
 // ---- sharing -----------------------------------------------------------------
 async function loadShares(): Promise<void> {
@@ -1036,6 +1226,7 @@ async function bootApp(): Promise<void> {
   booted = true;
   setMode("live");
   showPage(pageFromHash(), false);
+  applyZoom(Number(localStorage.getItem("tr_thumb_min") || 210) || 210);
   await loadProfiles();
   await loadCameras();
   void pollGlobalDisk();
